@@ -4,6 +4,9 @@ Each job is its own process from a shared queue, so a finished slot refills imme
 task never holds up others. Task images are pulled ahead of the queue, shared by both harnesses, and
 removed once both have graded the task. Rerunning with the same --run-dir resumes.
 
+Several nodes can share a --run-dir, joining at any time: each claims a task just before pulling its image
+and runs both harnesses on it. Each node's own files go in <run-dir>/nodes/<host>.
+
   python evals/baseline.py --config configs/baseline.json --run-dir DIR --suites verified,multilingual
   python evals/baseline.py --config configs/baseline.json --run-dir DIR --suites swe_gym --ids a,b,c
 """
@@ -185,8 +188,10 @@ class Server:
 
 class Runner:
 
-    def __init__(self, config, run_dir, suites, ids, proxy_url):
-        self.config, self.sched, self.run_dir = config, config['scheduler'], run_dir
+    def __init__(self, config, run_dir, node_dir, suites, ids, proxy_url):
+        self.config, self.sched, self.run_dir = config, config['scheduler'], node_dir
+        self.shared_dir = run_dir
+        self.owner = f"{os.uname().nodename} {os.environ.get('SLURM_JOB_ID', 'none')}"
         self.proxy_url = proxy_url
         self.lock = threading.Lock()
         self.tasks = {}
@@ -196,11 +201,11 @@ class Runner:
         self.pulling, self.ready = set(), set()
         self.children = set()
         self.outcomes = []  # Crash flag of each job, in the order jobs finish.
-        self.pulled_file = run_dir / 'pulled_images.txt'
+        self.pulled_file = node_dir / 'pulled_images.txt'
         self.pulled = set(self.pulled_file.read_text().split()) if self.pulled_file.exists() else set()
         self.grade_gate = threading.Semaphore(self.sched['grade_workers'])
         self.started_at = time.time()
-        foreign_file = run_dir / 'build_cache_foreign.txt'
+        foreign_file = node_dir / 'build_cache_foreign.txt'
         if not foreign_file.exists():
             foreign_file.write_text('\n'.join(row['ID'] for row in self.build_cache()))
         self.foreign_cache = set(foreign_file.read_text().split())
@@ -208,6 +213,7 @@ class Runner:
 
     def load_tasks(self, suites, ids):
         from datasets import load_dataset
+        live_jobs = set(sh('squeue', '-h', '-o', '%i', timeout=120).stdout.split())
         for suite in suites:
             spec = self.config['suites'][suite]
             rows = load_dataset(spec['dataset'], split=spec['split'])
@@ -216,17 +222,39 @@ class Runner:
                 raise ValueError(f"{suite}: expected {spec['size']} tasks, found {len(rows)}")
             for row in rows:
                 key = (suite, row['instance_id'])
-                folder = self.run_dir / 'tasks' / suite / row['instance_id']
+                folder = self.shared_dir / 'tasks' / suite / row['instance_id']
                 folder.mkdir(parents=True, exist_ok=True)
                 row = {**row, 'FAIL_TO_PASS': as_list(row['FAIL_TO_PASS']), 'PASS_TO_PASS': as_list(row['PASS_TO_PASS'])}
-                (folder / 'instance.json').write_text(json.dumps(row, default=str))
+                # Another node may be reading this file, so replace it in one step.
+                temporary = folder / f'.instance.{os.getpid()}'
+                temporary.write_text(json.dumps(row, default=str))
+                temporary.replace(folder / 'instance.json')
+                jobs = {h: 'done' if (folder / h / 'result.json').exists() else 'todo' for h in HARNESSES}
+                claim = folder / 'claim'
+                owner = claim.read_text().split() if claim.exists() else None
+                if owner and owner[0] != os.uname().nodename:
+                    if any(s == 'todo' for s in jobs.values()) and owner[1] not in live_jobs:
+                        claim.unlink(missing_ok=True)  # Its node's job has ended, so the task is free again.
+                    else:
+                        continue
                 self.tasks[key] = {
                     'folder': folder, 'image': base_image(suite, row['instance_id']),
-                    'jobs': {h: 'done' if (folder / h / 'result.json').exists() else 'todo' for h in HARNESSES},
+                    'jobs': jobs,
                     'tries': {h: 0 for h in HARNESSES},
                     'cleaned': False, 'pull_rounds': 0,
                     'foreign_containers': set(), 'foreign_agent_images': set(),
                 }
+
+    def claim(self, key):
+        """Take a task for this node. False means another node already has it."""
+        path = self.tasks[key]['folder'] / 'claim'
+        try:
+            descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            return path.read_text().split()[:1] == [os.uname().nodename]
+        with os.fdopen(descriptor, 'w') as f:
+            f.write(self.owner + '\n')
+        return True
 
     def job_env(self, harness):
         env = {**os.environ, 'HF_HUB_OFFLINE': '1', 'HF_DATASETS_OFFLINE': '1'}
@@ -443,7 +471,7 @@ class Runner:
 
     def prune_build_cache(self):
         """Removing an image doesn't free its build cache, which grows by gigabytes per task. Prune only what this run added.
-        Off unless scheduler.max_build_cache_gb is set, since it writes to the shared Docker daemon's cache."""
+        Off if scheduler.max_build_cache_gb is null."""
         limit = self.sched['max_build_cache_gb']
         if limit is None:
             return
@@ -451,8 +479,9 @@ class Runner:
         size = lambda text: float(re.match(r'[\d.]+', text)[0]) * units[re.search(r'[a-zA-Z]+', text)[0]]
         ours = [row for row in self.build_cache() if row['ID'] not in self.foreign_cache]
         if sum(size(row['Size']) for row in ours) > limit:
-            filters = [arg for row in ours for arg in ('--filter', f"id={row['ID']}")]
-            sh('docker', 'buildx', 'prune', '--builder', 'default', '-f', *filters, timeout=1800)
+            # The id filter takes one value per command. Entries still in use are refused, which is what we want.
+            with ThreadPoolExecutor(8) as pool:
+                list(pool.map(lambda row: sh('docker', 'buildx', 'prune', '--builder', 'default', '-f', '--filter', f"id={row['ID']}", timeout=600), ours))
 
     def adjust_slots(self, stats, gpu_load):
         s, replicas = self.sched, max(1, len(self.config['serving']['gpus']) * self.config['serving']['replicas_per_gpu'])
@@ -487,6 +516,7 @@ class Runner:
             with self.lock:
                 done = {h: sum(t['jobs'][h] == 'done' for t in self.tasks.values()) for h in HARNESSES}
                 total, running, slots, ready = len(self.tasks), self.running, self.slots, len(self.ready)
+            everywhere = len(list(self.shared_dir.glob('tasks/*/*/*/result.json')))
             try:
                 self.prune_build_cache()
             except Exception as error:
@@ -497,12 +527,12 @@ class Runner:
             elapsed = (time.time() - self.started_at) / 3600
             finished = sum(done.values())
             rate = finished / elapsed if elapsed else 0
-            eta = (2 * total - finished) / rate if rate else float('inf')
             metrics.write(f"{time.time():.0f}\t{gpu:.1f}\t{stats['running']:.0f}\t{stats['waiting']:.0f}\t{stats['kv']:.3f}"
                           f"\t{running}\t{slots}\t{ready}\t{free:.0f}\t{cpu:.2f}\t{mem:.2f}\t{finished}\n")
             metrics.flush()
             (self.run_dir / 'progress.txt').write_text(
-                f"evalscope {done['evalscope']}/{total}, openhands {done['openhands']}/{total}, {rate:.1f} jobs/h, ETA {eta:.1f} h\n"
+                f"all nodes: {everywhere} jobs done\n"
+                f"this node: evalscope {done['evalscope']}/{total}, openhands {done['openhands']}/{total}, {rate:.1f} jobs/h\n"
                 f"GPU {gpu:.0f}%, vLLM running {stats['running']:.0f}, waiting {stats['waiting']:.0f}, KV {stats['kv']:.0%}\n"
                 f"slots {running}/{slots}, images ready {ready}, Docker free {free:.0f} GB, CPU {cpu:.0%}, memory {mem:.0%}\n")
 
@@ -525,7 +555,7 @@ class Runner:
                         if key not in pending and not task['cleaned']:
                             task['cleaned'] = True
                             cleaner.submit(self.clean_task, key)
-                    if not pending and all(t['cleaned'] for t in self.tasks.values()):
+                    if not pending and all(t['cleaned'] for t in self.tasks.values()) and not self.pulling and self.running == 0:
                         break
                     waiting_on_image = [k for k in pending if self.tasks[k]['image'] not in self.ready]
                     unstarted_ready = sum(1 for k in pending if self.tasks[k]['image'] in self.ready
@@ -534,6 +564,7 @@ class Runner:
                     # Tasks on disk still grow when OpenHands builds on them, so leave room for that.
                     to_build = sum(1 for k in pending if self.tasks[k]['image'] in self.ready and self.tasks[k]['jobs']['openhands'] != 'done')
                     free = docker_free_gb() - self.sched['task_disk_growth_gb'] * (to_build + len(self.pulling)) if want_pulls else 0
+                    lost = []
                     for key in waiting_on_image:
                         image = self.tasks[key]['image']
                         if all(s == 'done' for s in self.tasks[key]['jobs'].values()):
@@ -541,11 +572,18 @@ class Runner:
                         if want_pulls <= 0 or free < self.sched['min_free_docker_gb'] or len(self.pulling) >= limit:
                             break
                         if image not in self.pulling:
+                            if not self.claim(key):
+                                lost.append(key)
+                                continue
                             self.pulling.add(image)
                             pulls.submit(self.pull_image, key)
                             want_pulls -= 1
                             free -= self.sched['task_disk_growth_gb']
+                    for key in lost:
+                        del self.tasks[key]
                     for key in pending:
+                        if key in lost:
+                            continue
                         task = self.tasks[key]
                         if task['image'] not in self.ready:
                             continue
@@ -587,9 +625,10 @@ def main():
     args = parser.parse_args()
     config = json.loads(Path(args.config).read_text())
     run_dir = Path(args.run_dir)
-    (run_dir / 'logs').mkdir(parents=True, exist_ok=True)
-    (run_dir / 'config.json').write_text(json.dumps(config, indent=1))
-    write_manifest(config, run_dir)
+    node_dir = run_dir / 'nodes' / os.uname().nodename
+    (node_dir / 'logs').mkdir(parents=True, exist_ok=True)
+    (node_dir / 'config.json').write_text(json.dumps(config, indent=1))
+    write_manifest(config, node_dir)
 
     free = docker_free_gb()
     needed = config['scheduler']['preflight_free_docker_gb'] if not args.ids else 50
@@ -602,11 +641,11 @@ def main():
 
     host_ip = sh('hostname', '-I').stdout.split()[0]
     proxy_url = f"http://{host_ip}:{config['serving']['proxy_port']}/v1"
-    server = Server(config, run_dir)
+    server = Server(config, node_dir)
     try:
         suites = args.suites.split(',')
-        prefetch(config, run_dir, suites)
-        runner = Runner(config, run_dir, suites, set(filter(None, args.ids.split(','))), proxy_url)
+        prefetch(config, node_dir, suites)
+        runner = Runner(config, run_dir, node_dir, suites, set(filter(None, args.ids.split(','))), proxy_url)
         # scancel and the Slurm time limit send SIGTERM. Stop cleanly so no false failures get recorded.
         signal.signal(signal.SIGTERM, lambda *_: setattr(runner, 'stopping', 'received SIGTERM'))
         server.start()

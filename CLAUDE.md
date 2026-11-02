@@ -15,7 +15,7 @@ This is Project 2A (Coding Agents track). The brief names BharatGen's foundation
 ```bash
 sbatch scripts/baseline.sbatch                                  # full baseline, both suites and harnesses
 SUITES=swe_gym IDS=a,b,c sbatch scripts/baseline.sbatch         # smoke test, no test-suite tasks
-RUN_DIR=/path/to/run sbatch scripts/baseline.sbatch             # resume; pass the same SUITES and IDS, and use the same node to reuse images
+RUN_DIR=/path/to/run sbatch scripts/baseline.sbatch             # resume, or add a node to a running baseline; pass the same SUITES and IDS
 TRAJECTORIES=/path/to/smoke/run sbatch scripts/load_test.sbatch # compare serving settings
 scripts/docker_hub_login.sh --check                             # Docker Hub account and pulls left
 ```
@@ -220,7 +220,9 @@ Observed on 2026-11-01. Re-check before relying on them.
 
 - **2026-11-01:** training and validation repos don't overlap with test repos.
 - **2026-11-02:** BIRD is dropped. The benchmarks are SWE-bench Verified and Multilingual only.
-- **2026-11-02:** the base-model baseline uses one 8-GPU node, a 250-step limit in both harnesses, and stock EvalScope without the old behaviour patches.
+- **2026-11-02:** the base-model baseline uses a 250-step limit in both harnesses, stock EvalScope without the old behaviour patches, and a 2-hour limit per job. Trained models must use the same limits.
+- **2026-11-02:** the baseline may use two 8-GPU nodes, replacing the earlier one-node, 10-GPU limit, and should finish within 6 hours.
+- **2026-11-02:** the runner may prune build cache entries it created, by ID, because OpenHands' cache would otherwise fill the disk.
 - **2026-11-01:** success means the model's gain over base Qwen3.5-4B. Comparing against other models is dropped.
 - **2026-11-02:** benchmarks run in two tracks, EvalScope and OpenHands. Neither harness gets tuned, because that would pollute the results. This replaces the earlier plan to tune OpenCode.
 - **2026-11-01:** GPUs are allocated from whatever is free. Slurm hands out whole nodes, which rules out the original plan to combine partial nodes.

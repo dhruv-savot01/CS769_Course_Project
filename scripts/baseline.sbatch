@@ -2,7 +2,7 @@
 # Base-model baseline on one whole node.
 #   sbatch scripts/baseline.sbatch                                    # both test suites
 #   SUITES=swe_gym IDS=a,b,c sbatch scripts/baseline.sbatch           # smoke test, no test-suite tasks
-#   RUN_DIR=/path/to/earlier/run sbatch scripts/baseline.sbatch       # resume
+#   RUN_DIR=/path/to/earlier/run sbatch scripts/baseline.sbatch       # resume, or add another node to a running baseline
 #SBATCH --job-name=cs769-baseline
 #SBATCH --partition=dev
 #SBATCH --nodes=1
