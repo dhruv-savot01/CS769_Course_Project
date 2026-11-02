@@ -36,6 +36,12 @@ def docker_free_gb():
     return shutil.disk_usage(root).free / 1e9
 
 
+def busy_gpus(gpus, limit_mib=2000):
+    """GPUs already holding memory. Slurm can call a node idle while other people's processes fill its GPUs."""
+    used = sh('nvidia-smi', '--query-gpu=index,memory.used', '--format=csv,noheader,nounits', timeout=60).stdout.splitlines()
+    return {int(i): int(m) for i, m in (line.split(', ') for line in used) if int(i) in gpus and int(m) > limit_mib}
+
+
 def base_image(suite, instance_id):
     if suite == 'swe_gym':
         return f"xingyaoww/sweb.eval.x86_64.{instance_id.replace('__', '_s_')}:latest"
@@ -590,6 +596,9 @@ def main():
     print(f'{os.uname().nodename}: Docker free {free:.0f} GB, Docker Hub pulls left {hub_pulls_remaining()}', flush=True)
     if free < needed:
         raise SystemExit(f'only {free:.0f} GB free for Docker, need {needed} GB; use another node')
+    busy = busy_gpus(config['serving']['gpus'])
+    if busy:
+        raise SystemExit(f'GPUs already in use on {os.uname().nodename} (MiB by index): {busy}; use another node')
 
     host_ip = sh('hostname', '-I').stdout.split()[0]
     proxy_url = f"http://{host_ip}:{config['serving']['proxy_port']}/v1"

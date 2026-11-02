@@ -15,6 +15,7 @@ import random
 import re
 import subprocess
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -23,13 +24,15 @@ REPO = Path(__file__).resolve().parents[1]
 # because replicas don't share work, so the result multiplies across GPUs.
 SETTINGS = {
     'default': (1, []),
-    'batched-16k': (1, ['--max-num-batched-tokens', '16384']),
     'batched-32k': (1, ['--max-num-batched-tokens', '32768']),
-    'batched-64k': (1, ['--max-num-batched-tokens', '65536']),
     'two-replicas': (2, []),
 }
-CONCURRENCY = [8, 16, 32, 64]
-SECONDS_PER_POINT = 240
+CONCURRENCY = [8, 16, 32]  # Agents per GPU. Disk limits a full run to well under 8 per GPU on average.
+SECONDS_PER_POINT = 180
+MAX_ERROR_FRACTION = 0.05
+BASH_TOOL = {'type': 'function', 'function': {
+    'name': 'bash', 'description': 'Run a bash command.',
+    'parameters': {'type': 'object', 'properties': {'command': {'type': 'string'}}, 'required': ['command']}}}
 
 
 def load_conversations(run_dir):
@@ -46,15 +49,32 @@ def load_conversations(run_dir):
 
 
 def clean(message):
-    return {k: v for k, v in message.items() if k in ('role', 'content', 'tool_calls', 'tool_call_id', 'name') and v is not None}
+    """Convert EvalScope's stored message to the plain OpenAI form it was sent in. Reasoning isn't sent back."""
+    content = message.get('content')
+    if isinstance(content, list):
+        content = ''.join(part.get('text') or '' for part in content if part.get('type') == 'text')
+    out = {'role': message['role'], 'content': content or ''}
+    if message.get('tool_calls'):
+        out['tool_calls'] = []
+        for call in message['tool_calls']:
+            function = call.get('function')
+            name, arguments = (function.get('name'), function.get('arguments')) if isinstance(function, dict) else (function, call.get('arguments'))
+            arguments = arguments if isinstance(arguments, str) else json.dumps(arguments)
+            out['tool_calls'].append({'id': call['id'], 'type': 'function', 'function': {'name': name, 'arguments': arguments}})
+    if message['role'] == 'tool':
+        out['tool_call_id'] = message.get('tool_call_id') or ''
+    return out
 
 
 async def post(url, body):
     loop = asyncio.get_running_loop()
     def call():
         request = urllib.request.Request(url, json.dumps(body).encode(), {'Content-Type': 'application/json'})
-        with urllib.request.urlopen(request, timeout=1800) as response:
-            return json.load(response)
+        try:
+            with urllib.request.urlopen(request, timeout=1800) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as error:
+            raise RuntimeError(f'{error.code}: {error.read()[:300]!r}') from None
     return await loop.run_in_executor(None, call)
 
 
@@ -70,7 +90,7 @@ async def agent(seed, conversations, ports, config, stop_at, stats):
             messages = [clean(m) for m in conversation['messages'][:turn]]
             if messages and isinstance(messages[0].get('content'), str):
                 messages[0] = {**messages[0], 'content': salt + messages[0]['content']}
-            body = {'model': config['model']['name'], 'messages': messages, 'max_tokens': 512, 'ignore_eos': True,
+            body = {'model': config['model']['name'], 'messages': messages, 'tools': [BASH_TOOL], 'max_tokens': 512, 'ignore_eos': True,
                     **config['sampling']}
             started = time.time()
             try:
@@ -150,18 +170,26 @@ def main():
     conversations = load_conversations(args.trajectories)
     logs = Path(args.logs)
     logs.mkdir(parents=True, exist_ok=True)
+    used = subprocess.run(['nvidia-smi', '--id=0', '--query-gpu=memory.used', '--format=csv,noheader,nounits'], capture_output=True, text=True).stdout
+    if int(used) > 2000:
+        raise SystemExit(f'GPU 0 on {os.uname().nodename} already holds {used.strip()} MiB; use another node')
     results = []
     for name, (replicas, extra) in SETTINGS.items():
         try:
             processes, ports = start(config, replicas, extra, logs, name)
         except RuntimeError as error:
-            results.append({'setting': name, 'error': str(error)})
-            continue
+            raise SystemExit(f'{error}; see {logs}')
         for concurrency in CONCURRENCY:
             point = asyncio.run(measure(conversations, ports, config, concurrency))
             results.append({'setting': name, 'replicas_per_gpu': replicas, 'flags': extra, **point})
             print(json.dumps(results[-1]), flush=True)
             Path(args.out).write_text(json.dumps(results, indent=1))
+            attempts = point['errors'] + point['requests_per_min'] * SECONDS_PER_POINT / 60
+            if point['errors'] > MAX_ERROR_FRACTION * max(1, attempts):
+                # Numbers from failed requests mean nothing, so don't spend the node on more of them.
+                for process in processes:
+                    process.terminate()
+                raise SystemExit(f"{name}: {point['errors']} errors, first: {point['first_error']}")
         for process in processes:
             process.terminate()
         for process in processes:

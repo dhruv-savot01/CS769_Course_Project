@@ -196,6 +196,7 @@ Observed on 2026-11-01. Re-check before relying on them.
 
 - **Login node:** no usable GPU. Don't run training or inference here. Submit through Slurm.
 - **GPUs:** the `dev` partition has nodes with 8x H100, and it's shared. We have no fixed allocation, so check what's free and use it, and make scale a config value.
+- **Slurm's idle state doesn't mean the GPUs are free:** on 2026-11-02 most nodes listed as idle had all 8 GPUs held by processes outside any allocation, and `--exclusive` doesn't prevent this. Check `nvidia-smi` on a node and pin it with `sbatch -w`. `evals/baseline.py` and `evals/load_test.py` stop at startup if the GPUs are busy.
 - **Slurm allocates whole nodes:** a job requesting 1 GPU or 1 CPU still gets all 8 GPUs and 192 CPUs (seen on jobs 52127, 52142, and 52227). Partial nodes can't be combined, so a job should use every GPU it holds. Memory is the one exception: it's allocated as requested.
 - **Spreading across nodes:** Qwen3.5-4B uses one GPU per server, so inference can run as independent per-GPU replicas behind a load balancer (`lb_proxy.py` from earlier work). Docker images are per node, so sandboxes on each node need their own images.
 - **Storage:** `/fsx` is shared and nearly full (about 340 GB free of 43 TB on 2026-11-01). Check free space before large downloads, set retention for checkpoints and trajectories, and keep them out of git. Budget about 200 GB for this project, mostly checkpoints.
