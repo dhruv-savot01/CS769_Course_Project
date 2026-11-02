@@ -35,11 +35,14 @@ def main():
                                       dockerhub_username='swebench', force_arch=arch)
             result.update(resolved=bool(grade.get('resolved')), grade=grade)
     else:
-        # OpenHands' stuck detector ended the run because the model kept repeating itself. OpenHands reports
-        # no prediction for these, so it's a failure of the model and not of the infrastructure.
+        # OpenHands reports no prediction when the model keeps repeating itself or uses up its steps.
+        # Those are failures of the model and not of the infrastructure, so they aren't rerun as crashes.
         errors = [json.loads(line) for path in glob.glob(f'{args.out}/**/output_errors.jsonl', recursive=True) for line in open(path)]
-        if errors and 'got stuck' in str(errors[-1].get('error')):
+        error = str(errors[-1].get('error')) if errors else ''
+        if 'got stuck' in error:
             result.update(status='graded', reason='agent_stuck')
+        elif 'MaxIterationsReach' in error:
+            result.update(status='graded', reason='max_steps')
     Path(args.out, 'result.json').write_text(json.dumps(result))
 
 

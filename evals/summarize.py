@@ -15,8 +15,8 @@ HARNESSES = ('evalscope', 'openhands')
 def outcome(result):
     if result is None or result.get('crashed') or result.get('status') != 'graded':
         return 'crashed'
-    if result.get('reason') == 'agent_stuck':
-        return 'agent_stuck'
+    if result.get('reason') in ('agent_stuck', 'max_steps'):
+        return result['reason']
     if result.get('resolved'):
         return 'resolved'
     if not (result.get('patch') or '').strip():
