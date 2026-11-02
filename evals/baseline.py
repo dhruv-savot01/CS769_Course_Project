@@ -551,6 +551,15 @@ class Runner:
             with ThreadPoolExecutor(8) as pool:
                 list(pool.map(lambda row: sh('docker', 'buildx', 'prune', '--builder', 'default', '-f', '--filter', f"id={row['ID']}", timeout=600), ours))
 
+    def keep_pruning(self):
+        """Separate from the monitor, which has to keep running while Docker is slow."""
+        while True:
+            try:
+                self.prune_build_cache()
+            except Exception as error:
+                print(f'build cache prune failed: {error!r}', flush=True)
+            time.sleep(120)
+
     def adjust_slots(self, stats, gpu_load):
         s, replicas = self.sched, max(1, len(self.config['serving']['gpus']) * self.config['serving']['replicas_per_gpu'])
         cpu = os.getloadavg()[0] / (os.cpu_count() or 1)
@@ -585,10 +594,6 @@ class Runner:
                 done = {h: sum(t['jobs'][h] == 'done' for t in self.tasks.values()) for h in HARNESSES}
                 total, running, slots, ready = len(self.tasks), self.running, self.slots, len(self.ready)
             everywhere = len(list(self.shared_dir.glob('tasks/*/*/*/result.json')))
-            try:
-                self.prune_build_cache()
-            except Exception as error:
-                print(f'build cache prune failed: {error!r}', flush=True)
             free = docker_free_gb()
             if free < self.sched['stop_free_docker_gb']:
                 self.stopping = f'only {free:.0f} GB free for Docker'
@@ -612,6 +617,8 @@ class Runner:
         timeouts = ['bash', str(REPO / 'evals/command_timeout.sh')]
         watchdog = subprocess.Popen(timeouts, env={**os.environ, 'LIMIT': str(self.sched['command_timeout_s']),
                                                    'LOG': str(self.run_dir / 'logs/command-timeouts.log')})
+        last_openhands_start = 0
+        threading.Thread(target=self.keep_pruning, daemon=True).start()
         try:
             while not self.stopping:
                 if not server.healthy():
@@ -657,6 +664,12 @@ class Runner:
                             continue
                         for harness in HARNESSES:
                             if task['jobs'][harness] == 'todo' and self.running < self.slots:
+                                # Each OpenHands job builds an image and starts a container, and starting many at
+                                # once overloads the node until containers fail their health checks.
+                                if harness == 'openhands':
+                                    if time.time() - last_openhands_start < self.sched['openhands_start_interval_s']:
+                                        continue
+                                    last_openhands_start = time.time()
                                 task['jobs'][harness] = 'running'
                                 self.running += 1
                                 jobs.submit(self.run_job, key, harness)

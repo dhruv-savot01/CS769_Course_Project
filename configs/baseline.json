@@ -19,7 +19,7 @@
              "--override-generation-config", "{\"max_new_tokens\":32768}"]
   },
   "scheduler": {
-    "slots_start": 64, "slots_min": 16, "slots_max": 160, "slots_step": 8,
+    "slots_start": 48, "slots_min": 16, "slots_max": 80, "openhands_start_interval_s": 20, "slots_step": 8,
     "grade_workers": 32, "pull_workers": 8, "max_pull_rounds": 3,
     "ready_images_ahead": 16,
     "min_free_docker_gb": 40, "stop_free_docker_gb": 15, "task_disk_growth_gb": 3, "max_build_cache_gb": 80,
@@ -27,7 +27,7 @@
     "job_timeout_s": 7200, "stall_stop_minutes": 30,
     "max_infra_tries": 3,
     "early_stop_after": 40, "early_stop_infra_fraction": 0.2,
-    "queue_high_per_replica": 4, "queue_low_per_replica": 1, "kv_high": 0.9, "cpu_high": 0.85, "mem_high": 0.85,
+    "queue_high_per_replica": 4, "queue_low_per_replica": 1, "kv_high": 0.9, "cpu_high": 0.7, "mem_high": 0.85,
     "command_timeout_s": 1800
   },
   "sandbox": {"memory_limit": "16g", "cpu_limit": 4.0},
