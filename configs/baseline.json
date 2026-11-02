@@ -22,7 +22,7 @@
     "slots_start": 64, "slots_min": 16, "slots_max": 160, "slots_step": 8,
     "grade_workers": 32, "pull_workers": 8, "max_pull_rounds": 3,
     "ready_images_ahead": 16,
-    "min_free_docker_gb": 40, "stop_free_docker_gb": 15, "task_disk_growth_gb": 10, "max_build_cache_gb": 40,
+    "min_free_docker_gb": 40, "stop_free_docker_gb": 15, "task_disk_growth_gb": 3, "max_build_cache_gb": 40,
     "preflight_free_docker_gb": 150,
     "job_timeout_s": 7200, "stall_stop_minutes": 30,
     "max_infra_tries": 2,

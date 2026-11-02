@@ -6,4 +6,4 @@ Every run on a SWE-bench test suite is logged here and counts toward one team-wi
 |---|---|---|---|---|---|---|---|---|
 | 1 | 2026-11-02 | `baseline-v1` | Base Qwen3.5-4B (`851bf6e`) | Verified, Multilingual | EvalScope, OpenHands | 250 steps, 2 hours per job, 30 minutes per EvalScope command, 16 GB and 4 CPUs per EvalScope container | Base-model baseline | Launched |
 
-**Run 1 notes:** started at commit `61a4b28`. About 45 minutes in, `grade_patch.py` was changed so OpenHands runs that hit the step limit are recorded as `max_steps` failures rather than crashes. Both count as failures, so scores aren't affected, but it stops them being rerun.
+**Run 1 notes:** started at commit `61a4b28`. About 45 minutes in, `grade_patch.py` was changed so OpenHands runs that hit the step limit are recorded as `max_steps` failures rather than crashes. Both count as failures, so scores aren't affected, but it stops them being rerun. At about 2 hours both nodes were restarted with `task_disk_growth_gb` lowered from 10 to 3, a speed setting that only affects how many tasks fit on disk. Jobs in progress were discarded and rerun, and no partial result was used.

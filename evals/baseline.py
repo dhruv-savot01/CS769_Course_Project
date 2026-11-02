@@ -674,8 +674,12 @@ def main():
     if args.model_url:
         # A task's container calls the model itself, so check from inside one before claiming any tasks.
         probe = f"import urllib.request; urllib.request.urlopen('{args.model_url}/models', timeout=20); print('ok')"
-        reached = sh('docker', 'run', '--rm', 'python:3.12-slim', 'python', '-c', probe, timeout=300)
-        if reached.stdout.strip() != 'ok':
+        for attempt in range(40):  # The serving node may still be starting.
+            reached = sh('docker', 'run', '--rm', 'python:3.12-slim', 'python', '-c', probe, timeout=300)
+            if reached.stdout.strip() == 'ok':
+                break
+            time.sleep(60)
+        else:
             raise SystemExit(f'containers here cannot reach {args.model_url}: {reached.stderr[-300:]}')
     server = RemoteServer(args.model_url) if args.model_url else Server(config, node_dir)
     try:
