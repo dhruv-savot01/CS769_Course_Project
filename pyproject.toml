@@ -1,0 +1,14 @@
+[project]
+name = "cs769-coding-rl"
+version = "0.1.0"
+description = "Long-horizon RL post-training of Qwen3.5-4B for coding agents"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "evalscope==1.14.1",
+    "swebench==4.1.0",
+    "ms-enclave[docker]",
+    "datasets",
+]
+
+[tool.uv]
+package = false

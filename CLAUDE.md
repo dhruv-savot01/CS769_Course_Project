@@ -1,0 +1,218 @@
+# CS769 Course Project: Long-Horizon RL for Coding Agents
+
+## Goal
+
+Post-train **Qwen3.5-4B** with long-horizon agentic RL so it gets as close to state of the art as possible on coding-agent benchmarks, and keep every step a reproducible pipeline.
+
+This is Project 2A (Coding Agents track). The brief names BharatGen's foundation models, but **Qwen3.5-4B is our final target model**. BharatGen is background only.
+
+**Deadline:** about 2026-11-15 (two weeks from 2026-11-01). Prefer the simplest approach that produces a defensible result by then.
+
+**Status:** a smoke test works end to end. `scripts/smoke.sbatch` serves the model and runs EvalScope and OpenCode on SWE-Gym tasks, using `evals/swe_gym.py` (adapter and grader) and `evals/run_eval.py`. OpenCode has since been replaced by OpenHands, which isn't wired in yet. RL training isn't built yet, and reusable tooling exists outside the repo (see Earlier work). Add commands and a code map here as they come to exist, and don't document anything that doesn't exist yet.
+
+## Scope
+
+**In scope**
+- Containerized, execution-graded training environments
+- Training tasks and environments whose tool interface matches the evaluation harness
+- Async trajectory collection and distributed training
+- Long-horizon RL algorithms
+- An evaluation pipeline that runs the two benchmarks below in both harness tracks
+
+**Out of scope for now**
+- Comparing against other models
+- BIRD, which was dropped on 2026-11-02
+- All other benchmarks in the brief, including security (Cybench, CVE-Bench, etc.), research engineering (KernelBench, PaperBench, etc.), and the rest of the core group
+- General Agents track benchmarks
+
+These two suites are a starting point, so keep the environment and evaluation interfaces general enough to add more suites later. Don't build support for a suite until it's in scope.
+
+## Benchmarks
+
+| Suite | EvalScope benchmark | Size | Task | Mode | Graded by | Role |
+|---|---|---|---|---|---|---|
+| SWE-bench Verified | `swe_bench_verified_agentic` | 500 | Resolve GitHub issues in 12 Python repos | Multi-turn agent | Fail-to-pass and pass-to-pass tests | Test |
+| SWE-bench Multilingual | `swe_bench_multilingual_agentic` | 300 | The same task across 41 repos (EvalScope's docs say 42) and 9 languages | Multi-turn agent | Fail-to-pass and pass-to-pass tests | Test |
+
+- Use the `_agentic` SWE-bench variants only. The non-agentic `swe_bench_verified` gives the model oracle context and a single turn, so it doesn't measure agent behavior.
+
+### Never train on held-out data
+
+This is the project's most important rule, because breaking it invalidates the results.
+
+- Don't use the SWE-bench test suites for RL training, reward shaping, curriculum design, few-shot prompts, or memory and retrieval content.
+- Keep a machine-checked exclusion list of instance IDs and repos. Training-set builds must fail if they overlap with it.
+- Run the SWE-bench test suites only to evaluate a checkpoint chosen in advance, and log every run so the number of test runs can be reported. Select SWE-bench checkpoints on validation tasks held out from the training sources.
+- **SWE-bench training and validation repos must not overlap with any test repo.** Instance-level exclusion isn't enough, because a task from the same repo at a later commit can contain a test instance's fix. The exclusion list therefore holds repos as well as instance IDs.
+- Subsets and variants of the SWE-bench test suites count as the test suites. That includes Verified Mini, Lite, and the oracle variants, so none of them can serve as validation or smoke-test data.
+- Prompts and harness behavior must not be tuned by reading test-suite trajectories.
+
+### Training data sources
+
+Use only public or synthetic data, and check every source against the exclusion list.
+
+| Source | Size | License | Notes |
+|---|---|---|---|
+| `SWE-Gym/SWE-Gym` | 2,438 tasks, 11 Python repos | MIT | No repo overlap with either SWE-bench test suite |
+| `SWE-bench/SWE-smith` | 59,136 synthetic tasks, 222 repos | MIT | Includes non-Python repos, but **some overlap with test repos** (`caddyserver/caddy`, for example) and must be filtered |
+
+## Success criteria
+
+**We only care about the model's gain:** how much the trained model beats base Qwen3.5-4B on each benchmark, with both run in the **same harness and budgets**. Report that gain separately for each harness (see below).
+
+Don't count a difference between harnesses as model gain. Frontier agents and other models are not comparison targets. Their scores may appear as context only, labeled as published or externally produced.
+
+### Reporting rules
+- Use each suite's official grader and metric, at a pinned dataset version.
+- The denominator is the full suite. Crashes, timeouts, and empty patches count as failures.
+- Fix the limits (turns, wall-clock, tokens) before evaluation and report them.
+- Report uncertainty across seeds or by bootstrap over instances, not just a point estimate.
+
+## Evaluation harnesses
+
+Every checkpoint we report, including the base model, runs in both:
+
+| Track | Harness | Purpose |
+|---|---|---|
+| A: minimal | EvalScope native agent | Primary result. Harness features can't inflate the gain |
+| B: full harness | OpenHands, stock and untuned | Shows whether the gain holds in a realistic harness |
+
+### Track A: EvalScope
+- `swe_bench_toolcall`, the default agent strategy for SWE-bench, gives the model **one `bash` tool** inside a per-instance Docker container with a default cap of 250 steps. The model submits by printing `COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT` followed by its patch.
+- **Don't add harness features to raise scores.** That includes planners, retrieval, memory, context-management layers, and custom tools. Changes to the system prompt or agent settings need a new evaluation version.
+- Pin `evalscope` (1.14.1 was the latest on PyPI on 2026-11-01; earlier runs used 1.12.0) and `swebench==4.1.0`, which its docs require.
+- **EvalScope drops crashed samples from its score.** With `ignore_errors`, a crashed task disappears from both predictions and report (smoke job 52227 reported 1/2 when the true result was 1/3). Never quote its report directly: compute scores against the full task list and count missing tasks as failures.
+- **Sandbox limits:** `ms_enclave` defaults to 4 GB of memory and 2 CPUs per container. These apply to both harnesses and may cause kills on heavy tasks, so set them explicitly before any baseline and record them.
+- Before relying on it, check that EvalScope's grading matches each suite's official grader.
+
+### Track B: OpenHands
+- OpenHands is the second harness, used as an already well-built coding harness. **We don't tune it.** Tuning a harness would pollute the result, so run it stock at a pinned version and record its configuration.
+- Base and trained models must run in the identical version and configuration.
+- EvalScope has no built-in OpenHands runner. Use OpenHands' own evaluation repo, `OpenHands/benchmarks` (MIT), which has `swebench`, `swebenchmultilingual`, `swegym`, and `swesmith` directories. Check that its grading matches Track A's, and that it counts crashed tasks as failures.
+- OpenCode was tried first and dropped. Its smoke results (job 52227) don't carry over.
+
+## Target model
+
+`Qwen/Qwen3.5-4B`, checked against its Hugging Face config on 2026-11-01:
+
+- Apache-2.0, not gated
+- `qwen3_5` / `Qwen3_5ForConditionalGeneration`, a multimodal class (`image-text-to-text`), though we only need text
+- 32 layers, hidden size 2560, `max_position_embeddings` 262144
+
+Pinned to revision `851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a`, stored in `/fsx/dhruv.savot/CS769_Models/Qwen3.5-4B` (9.3 GB). Serve it with vLLM 0.30.0 using `--tool-call-parser qwen3_coder --reasoning-parser qwen3`.
+
+## Pipeline
+
+The reference loop is policy step → tool dispatcher → tools run in the sandbox → environment step.
+
+1. **Task data:** build training and validation tasks from sources that don't overlap with the test suites, with a manifest for each split.
+2. **Environments:** one sandbox per task, built reproducibly, with execution-based rewards.
+3. **Harness:** training uses Track A's interface by default: one `bash` tool, the same prompts, and the same submission protocol. Shell, file editing, search, tests, and git all happen through `bash`. Track B then tests whether the gain transfers.
+4. **Rollouts:** async workers, a curriculum-aware task sampler, and a batched inference pool (the reference design uses SGLang).
+5. **Learner:** distributed training with weight transfer back to the inference pool.
+6. **Evaluation:** one entry point that takes a checkpoint and suite, runs the chosen harness, and produces graded results.
+
+Frameworks and algorithms aren't chosen yet. Candidates from the brief are GRPO, RLOO, REINFORCE++, PPO, and OPSD. Choose by experiment and record the reasoning.
+
+### Problems the design must address
+- Sparse, binary test-based rewards
+- Credit assignment over trajectories of 50 to 200+ tool calls
+- Repository-scale context management, which the model itself must learn since Track A won't do it
+- Multi-turn debugging and self-correction
+- Slow, costly environment steps
+- Curriculum by task difficulty and repository complexity
+
+### Reward hacking
+Treat this as a threat to the training signal, not an edge case. Agents may edit or delete tests, special-case outputs, or tamper with the grader.
+
+- Run grading outside the agent's control, using a clean copy of the tests restored after the agent finishes.
+- Keep the expected answers and grader out of the sandbox.
+- Monitor for it: track test-file edits and similar patterns throughout training, and audit samples of high-reward trajectories.
+
+## Data storage
+
+Datasets don't go in this repo or on GitHub. They live in one umbrella folder outside the repo, with each split kept separate, and get published to Hugging Face:
+
+```
+<DATA_ROOT>/        # outside the repo, set through config
+  train/
+  validation/
+  test/             # read-only for everything except evaluation
+```
+
+- Default `<DATA_ROOT>` is `/fsx/dhruv.savot/CS769_Datasets`. Never hardcode it, since teammates may use another path.
+- The repo holds only what's needed to rebuild or fetch data: build scripts, manifests, the exclusion list, and pinned Hugging Face revisions.
+- Training code must not be able to read `test/`. Pass it only the split it needs.
+- Confirm with the team before each Hugging Face upload, and check the source dataset's license first. Uploads are outward-facing.
+
+## Earlier work outside this repo
+
+Reuse this tooling instead of rebuilding it, and bring what we use into this repo so it's pinned.
+
+- `/fsx/dhruv.savot/swebench_evals/evalscope/`: the EvalScope run scripts, including sliding-window image handling (`prepull_images.sh`, `task_images.py`), the 30-minute per-command limit (`command_timeout.sh`), and `INCIDENTS.md`. Read that file before running SWE-bench.
+- `/fsx/dhruv.savot/eval_reports/`: results for other models on Multilingual.
+
+**These reports contain test data and per-task results, including Multilingual tasks.** Never feed them into training, prompts, or harness tuning. Base Qwen3.5-4B hasn't been evaluated in them, so we still need that baseline.
+
+## Team and shared benchmarking
+
+There are two of us, sharing one compute allocation. Research can run in parallel, but **benchmarking is shared**:
+
+- One shared evaluation config, one results table, and one test-run log.
+- Test-suite runs count toward a **single team-wide total**, because selecting among either person's runs is still selection on the test set.
+- Coordinate test-suite runs before launching them, since they use shared compute.
+- Compare approaches only on results from the same evaluation version.
+
+## Reproducibility requirements
+
+Any reported number must be regenerable from the repo and a run manifest.
+
+- Everything is driven by version-controlled config, with no hand-edited run parameters.
+- Pin dependencies with a lockfile (`uv` is available), plus model revisions, dataset revisions, and container images by digest.
+- Set and record seeds, and note where full determinism isn't achievable (async rollouts, for example).
+- Each run writes a manifest: git SHA, a dirty-tree flag, config, versions, seeds, and checkpoint hashes.
+- Store trajectories so results can be audited.
+- Every reported result traces back to a run ID. Keep a results table that links each number to its run.
+- Each pipeline stage can be run on its own, and a small smoke-test config exercises the whole pipeline end to end.
+
+## Cluster constraints
+
+Observed on 2026-11-01. Re-check before relying on them.
+
+- **Login node:** no usable GPU. Don't run training or inference here. Submit through Slurm.
+- **GPUs:** the `dev` partition has nodes with 8x H100, and it's shared. We have no fixed allocation, so check what's free and use it, and make scale a config value.
+- **Slurm allocates whole nodes:** a job requesting 1 GPU or 1 CPU still gets all 8 GPUs and 192 CPUs (seen on jobs 52127, 52142, and 52227). Partial nodes can't be combined, so a job should use every GPU it holds. Memory is the one exception: it's allocated as requested.
+- **Spreading across nodes:** Qwen3.5-4B uses one GPU per server, so inference can run as independent per-GPU replicas behind a load balancer (`lb_proxy.py` from earlier work). Docker images are per node, so sandboxes on each node need their own images.
+- **Storage:** `/fsx` is shared and nearly full (about 340 GB free of 43 TB on 2026-11-01). Check free space before large downloads, set retention for checkpoints and trajectories, and keep them out of git. Budget about 200 GB for this project, mostly checkpoints.
+- **Containers:** Docker works on compute nodes for members of the `docker` group, including this account (checked on `ip-10-0-129-171`). Enroot is also installed.
+- **Docker image storage is per node, not on `/fsx`:** the root is `/opt/sagemaker/docker/data-root`, on a 500 GB volume shared with other users (279 GB free on the node checked). Some nodes keep Docker on the small root disk instead, so check before picking one.
+- **SWE-bench images don't all fit:** earlier runs measured about 2 GB per Multilingual image, or about 600 GB for the full set. Verified images are larger per image when compressed (about 1.3 GB vs 0.6 GB), so expect it not to fit either. Pull images in a sliding window, which needs about 150 GB free. EvalScope's docs say about 130 GB for Verified, but don't rely on that.
+- **Docker is shared:** other people's containers run on this daemon. Never run broad cleanup such as `docker system prune` or stop containers we didn't start.
+
+## Working conventions
+
+- Ask before long or expensive cluster jobs, and before anything that deletes checkpoints, trajectories, or results.
+- Surface negative results and failed runs. Don't drop them from reports.
+- Reward, grading, or split changes make earlier results non-comparable, so record them with a new version.
+
+## Open questions
+
+1. **Hugging Face:** the account is still to come from Dhruv. Are the datasets public or private?
+
+## Decisions
+
+- **2026-11-01:** training and validation repos don't overlap with test repos.
+- **2026-11-02:** BIRD is dropped. The benchmarks are SWE-bench Verified and Multilingual only.
+- **2026-11-02:** the base-model baseline uses one 8-GPU node, a 250-step limit in both harnesses, and stock EvalScope without the old behaviour patches.
+- **2026-11-01:** success means the model's gain over base Qwen3.5-4B. Comparing against other models is dropped.
+- **2026-11-02:** benchmarks run in two tracks, EvalScope and OpenHands. Neither harness gets tuned, because that would pollute the results. This replaces the earlier plan to tune OpenCode.
+- **2026-11-01:** GPUs are allocated from whatever is free. Slurm hands out whole nodes, which rules out the original plan to combine partial nodes.
+- **2026-11-01:** training data must be public or synthetic.
+- **2026-11-01:** EvalScope is the primary harness, chosen to keep harness gains out of the results.
+- **2026-11-01:** datasets stay outside the repo in one umbrella folder, and are published to Hugging Face.
+
+## References
+
+- MAI-Thinking-1, for the agent loop and async RL infrastructure: https://microsoft.ai/pdf/mai-thinking-1.pdf
+- Agentic RL overview, including AgentGym-RL: https://cameronrwolfe.substack.com/p/agentic-rl
+- EvalScope SWE-bench guide: https://evalscope.readthedocs.io/en/latest/third_party/swe_bench.html
