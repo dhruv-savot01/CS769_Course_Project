@@ -61,7 +61,7 @@ This is the project's most important rule, because breaking it invalidates the r
 
 ### Training data sources
 
-Use only public or synthetic data, and check every source against the exclusion list.
+Use only public or synthetic data, and check every source against the exclusion list. We can create our own data whenever it helps, without asking first.
 
 | Source | Size | License | Notes |
 |---|---|---|---|
@@ -209,6 +209,7 @@ Observed on 2026-11-01. Re-check before relying on them.
 - **SWE-bench images don't all fit:** earlier runs measured about 2 GB per Multilingual image, or about 600 GB for the full set. Verified images are larger per image when compressed (about 1.3 GB vs 0.6 GB), so expect it not to fit either. Pull images in a sliding window, which needs about 150 GB free. EvalScope's docs say about 130 GB for Verified, but don't rely on that.
 - **Docker Hub limit:** logged in as `dhruvsavot`, pulls are limited to 200 per hour per account (measured 2026-11-02; anonymous is 100 per hour per IP). The login lives in the shared home directory, so it works on compute nodes. Check with `scripts/docker_hub_login.sh --check`.
 - **NEVER stop someone else's processes.** This has no exceptions. It covers their containers and any other processes, on any node, even when they hold GPUs or disk we want.
+- **Creating our own data doesn't need permission. Deleting someone else's data does.**
 - **Always ask Dhruv before deleting anything from a node to free up space.** This includes our own leftovers. The one standing approval is the runner's automatic cleanup during a run: the images and containers it created for finished tasks, and build cache entries it added, by ID.
 - **Docker is shared:** other people's containers run on this daemon. Never run broad cleanup such as `docker system prune`.
 
