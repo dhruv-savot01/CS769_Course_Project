@@ -103,6 +103,7 @@ Every checkpoint we report, including the base model, runs in both:
 - EvalScope has no built-in OpenHands runner. Use OpenHands' own evaluation repo, `OpenHands/benchmarks` (MIT), which has `swebench`, `swebenchmultilingual`, `swegym`, and `swesmith` directories. Check that its grading matches Track A's, and that it counts crashed tasks as failures.
 - OpenCode was tried first and dropped. Its smoke results (job 52227) don't carry over.
 - **Settings needed to run it locally, none of which change what the model sees:** `IMAGE_TAG_PREFIX` set to the SDK's short SHA, because its local build path otherwise fails on every SWE-bench task; its own `HF_DATASETS_CACHE`, because its `datasets` 3.0.1 can't read a cache made by EvalScope's 4.8.4; and the model URL set to the Docker gateway, because its containers can't reach the node's IP.
+- **`evals/shims/uv` serves one prebuilt copy of OpenHands' source package.** Its stock `uv build --sdist` step collides with itself when builds run concurrently. The contents match, and the agent isn't affected.
 - **`--n-critic-runs 1`** replaces the default of 3, which could spend up to 750 steps instead of the 250-step budget.
 - **Stuck runs are model failures:** OpenHands' stuck detector ends runs where the model keeps repeating itself and reports no prediction. These count as failures under their own `agent_stuck` outcome, not as crashes.
 

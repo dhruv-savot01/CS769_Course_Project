@@ -1,0 +1,8 @@
+#!/bin/bash
+# OpenHands runs `uv build --sdist` in its shared source folder for every image, using a fixed temporary
+# folder there, so concurrent builds delete each other's files. Hand them one prebuilt copy of the same
+# pinned source instead. Everything else goes to the real uv.
+if [ "$1" = build ] && [ "$2" = --sdist ] && [ "$3" = --out-dir ]; then
+  mkdir -p "$4" && exec cp "$CS769_SDIST" "$4/"
+fi
+exec "$CS769_REAL_UV" "$@"

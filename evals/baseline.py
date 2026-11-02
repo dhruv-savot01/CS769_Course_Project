@@ -19,6 +19,7 @@ import re
 import shutil
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.request
@@ -82,6 +83,26 @@ pairs = sorted(f"{i}:{c}" for i, c in zip(rows['instance_id'], rows['base_commit
 print('DATASET', json.dumps({'tasks': len(pairs), 'digest': hashlib.sha256('\\n'.join(pairs).encode()).hexdigest(),
                              'file': rows.cache_files[0]['filename']}))
 '''
+
+
+def ensure_sdist(config, run_dir):
+    """Build OpenHands' source package once from its pinned commit, away from its shared folder. See evals/shims/uv."""
+    folder = run_dir / 'sdist'
+    existing = list(folder.glob('*.tar.gz'))
+    if existing:
+        return existing[0]
+    source = Path(config['openhands']['repo']) / 'vendor/software-agent-sdk'
+    with tempfile.TemporaryDirectory() as temporary:
+        tree, out = Path(temporary, 'source'), Path(temporary, 'out')
+        tree.mkdir()
+        archive = subprocess.run(['git', '-C', str(source), 'archive', config['openhands']['sdk_commit']], capture_output=True, check=True)
+        subprocess.run(['tar', '-x', '-C', str(tree)], input=archive.stdout, check=True)
+        subprocess.run(['uv', 'build', '--sdist', '--out-dir', str(out)], cwd=tree, capture_output=True, check=True)
+        built = next(out.glob('*.tar.gz'))
+        folder.mkdir(exist_ok=True)
+        shutil.copy(built, folder / '.partial')
+        (folder / '.partial').replace(folder / built.name)
+    return folder / built.name
 
 
 def fetch_json(command, env, what):
@@ -214,9 +235,11 @@ class RemoteServer:
 
 class Runner:
 
-    def __init__(self, config, run_dir, node_dir, suites, ids, proxy_url):
+    def __init__(self, config, run_dir, node_dir, suites, ids, proxy_url, retry_crashed=False):
         self.config, self.sched, self.run_dir = config, config['scheduler'], node_dir
         self.shared_dir = run_dir
+        self.real_uv = shutil.which('uv')
+        self.retry_crashed = retry_crashed
         self.owner = f"{os.uname().nodename} {os.environ.get('SLURM_JOB_ID', 'none')}"
         self.proxy_url = proxy_url
         self.lock = threading.Lock()
@@ -255,6 +278,8 @@ class Runner:
                 temporary = folder / f'.instance.{os.getpid()}'
                 temporary.write_text(json.dumps(row, default=str))
                 temporary.replace(folder / 'instance.json')
+                if self.retry_crashed:
+                    self.set_aside_crashes(folder)
                 jobs = {h: 'done' if (folder / h / 'result.json').exists() else 'todo' for h in HARNESSES}
                 claim = folder / 'claim'
                 owner = claim.read_text().split() if claim.exists() else None
@@ -270,6 +295,18 @@ class Runner:
                     'cleaned': False, 'pull_rounds': 0,
                     'foreign_containers': set(), 'foreign_agent_images': set(),
                 }
+
+    def set_aside_crashes(self, folder):
+        """Give crashed jobs another run, and keep their records. Only crashes: a real result is never rerun."""
+        for harness in HARNESSES:
+            path = folder / harness / 'result.json'
+            try:
+                if json.loads(path.read_text()).get('crashed'):
+                    keep = self.shared_dir / 'crashed' / folder.parent.name / folder.name / harness
+                    keep.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(folder / harness), str(keep.with_name(f'{harness}.{int(time.time())}')))
+            except (FileNotFoundError, json.JSONDecodeError):
+                pass
 
     def claim(self, key):
         """Take a task for this node. False means another node already has it."""
@@ -291,6 +328,9 @@ class Runner:
             # so it fails on every SWE-bench task. This documented setting only changes the tag's name.
             env['IMAGE_TAG_PREFIX'] = self.config['openhands']['sdk_commit'][:7]
             env['BUILDX_BUILDER'] = 'default'  # Build here, never on a Docker Build Cloud builder.
+            env['CS769_SDIST'] = str(ensure_sdist(self.config, self.shared_dir))
+            env['CS769_REAL_UV'] = self.real_uv
+            env['PATH'] = f"{REPO / 'evals/shims'}:{env['PATH']}"
         return env
 
     def run_job(self, key, harness):
@@ -650,6 +690,7 @@ def main():
     parser.add_argument('--run-dir', required=True)
     parser.add_argument('--suites', required=True)
     parser.add_argument('--ids', default='')
+    parser.add_argument('--retry-crashed', action='store_true', help='Rerun jobs recorded as crashed, keeping their records in <run-dir>/crashed')
     parser.add_argument('--model-url', default='', help="Use another node's model server, and run only sandboxes here")
     args = parser.parse_args()
     config = json.loads(Path(args.config).read_text())
@@ -685,7 +726,7 @@ def main():
     try:
         suites = args.suites.split(',')
         prefetch(config, node_dir, suites)
-        runner = Runner(config, run_dir, node_dir, suites, set(filter(None, args.ids.split(','))), proxy_url)
+        runner = Runner(config, run_dir, node_dir, suites, set(filter(None, args.ids.split(','))), proxy_url, args.retry_crashed)
         # scancel and the Slurm time limit send SIGTERM. Stop cleanly so no false failures get recorded.
         signal.signal(signal.SIGTERM, lambda *_: setattr(runner, 'stopping', 'received SIGTERM'))
         if not args.model_url:

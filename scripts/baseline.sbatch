@@ -20,7 +20,7 @@ RUN_DIR=${RUN_DIR:-/fsx/dhruv.savot/CS769_Runs/baseline-$SLURM_JOB_ID}
 SUITES=${SUITES:-verified,multilingual}
 PYTHON=/fsx/dhruv.savot/envs/cs769-eval/bin/python
 
-"$PYTHON" "$REPO/evals/baseline.py" --config "$REPO/${CONFIG:-configs/baseline.json}" --run-dir "$RUN_DIR" --suites "$SUITES" --ids "${IDS:-}" --model-url "${MODEL_URL:-}"
+"$PYTHON" "$REPO/evals/baseline.py" --config "$REPO/${CONFIG:-configs/baseline.json}" --run-dir "$RUN_DIR" --suites "$SUITES" --ids "${IDS:-}" --model-url "${MODEL_URL:-}" ${RETRY_CRASHED:+--retry-crashed}
 STATUS=$?
 "$PYTHON" "$REPO/evals/summarize.py" --run-dir "$RUN_DIR" --config "$REPO/${CONFIG:-configs/baseline.json}" --suites "$SUITES" --ids "${IDS:-}" | tee "$RUN_DIR/summary.md"
 exit $STATUS
