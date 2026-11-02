@@ -685,6 +685,13 @@ class Runner:
         return self.stopping
 
 
+def nodes_using_server(run_dir, url):
+    """Running sandbox-only nodes that call this node's model server, so it has to stay up for them."""
+    running = set(sh('squeue', '-h', '-u', os.environ['USER'], '-n', 'cs769-baseline', '-t', 'R', '-o', '%N').stdout.split())
+    return [node.parent.name for node in run_dir.glob('nodes/*/config.json')
+            if node.parent.name in running and json.loads(node.read_text()).get('remote_model_url') == url]
+
+
 def write_manifest(config, run_dir):
     git = lambda *a, cwd=REPO: sh('git', '-C', str(cwd), *a).stdout.strip()
     oh = config['openhands']['repo']
@@ -747,8 +754,8 @@ def main():
             server.start()
         print(f"{time.strftime('%T')} serving at {proxy_url}", flush=True)
         stopped = runner.run(server)
-        while not args.model_url and not stopped and sh('squeue', '-h', '-u', os.environ['USER'], '-n', 'cs769-baseline', '-t', 'R', '-o', '%i').stdout.count('\n') > 1:
-            time.sleep(60)  # Other nodes may still be using this model server.
+        while not args.model_url and not stopped and nodes_using_server(run_dir, proxy_url):
+            time.sleep(60)
         print(f"{time.strftime('%T')} {'STOPPED: ' + stopped if stopped else 'finished'}", flush=True)
         raise SystemExit(1 if stopped else 0)
     finally:
