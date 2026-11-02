@@ -208,7 +208,9 @@ Observed on 2026-11-01. Re-check before relying on them.
 - **Docker image storage is per node, not on `/fsx`:** the root is `/opt/sagemaker/docker/data-root`, on a 500 GB volume shared with other users (279 GB free on the node checked). Some nodes keep Docker on the small root disk instead, so check before picking one.
 - **SWE-bench images don't all fit:** earlier runs measured about 2 GB per Multilingual image, or about 600 GB for the full set. Verified images are larger per image when compressed (about 1.3 GB vs 0.6 GB), so expect it not to fit either. Pull images in a sliding window, which needs about 150 GB free. EvalScope's docs say about 130 GB for Verified, but don't rely on that.
 - **Docker Hub limit:** logged in as `dhruvsavot`, pulls are limited to 200 per hour per account (measured 2026-11-02; anonymous is 100 per hour per IP). The login lives in the shared home directory, so it works on compute nodes. Check with `scripts/docker_hub_login.sh --check`.
-- **Docker is shared:** other people's containers run on this daemon. Never run broad cleanup such as `docker system prune` or stop containers we didn't start.
+- **NEVER stop someone else's processes.** This has no exceptions. It covers their containers and any other processes, on any node, even when they hold GPUs or disk we want.
+- **Always ask Dhruv before deleting anything from a node to free up space.** This includes our own leftovers. The one standing approval is the runner's automatic cleanup during a run: the images and containers it created for finished tasks, and build cache entries it added, by ID.
+- **Docker is shared:** other people's containers run on this daemon. Never run broad cleanup such as `docker system prune`.
 
 ## Working conventions
 
