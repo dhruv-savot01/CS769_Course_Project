@@ -8,7 +8,19 @@ This is Project 2A (Coding Agents track). The brief names BharatGen's foundation
 
 **Deadline:** about 2026-11-15 (two weeks from 2026-11-01). Prefer the simplest approach that produces a defensible result by then.
 
-**Status:** a smoke test works end to end. `scripts/smoke.sbatch` serves the model and runs EvalScope and OpenCode on SWE-Gym tasks, using `evals/swe_gym.py` (adapter and grader) and `evals/run_eval.py`. OpenCode has since been replaced by OpenHands, which isn't wired in yet. RL training isn't built yet, and reusable tooling exists outside the repo (see Earlier work). Add commands and a code map here as they come to exist, and don't document anything that doesn't exist yet.
+**Status:** the baseline runner works end to end on SWE-Gym in both harnesses (run `smoke4`), but the baseline itself hasn't run. RL training isn't built yet. Add commands and a code map here as they come to exist, and don't document anything that doesn't exist yet.
+
+## Commands
+
+```bash
+sbatch scripts/baseline.sbatch                                  # full baseline, both suites and harnesses
+SUITES=swe_gym IDS=a,b,c sbatch scripts/baseline.sbatch         # smoke test, no test-suite tasks
+RUN_DIR=/path/to/run sbatch scripts/baseline.sbatch             # resume; pass the same SUITES and IDS, and use the same node to reuse images
+TRAJECTORIES=/path/to/smoke/run sbatch scripts/load_test.sbatch # compare serving settings
+scripts/docker_hub_login.sh --check                             # Docker Hub account and pulls left
+```
+
+`evals/baseline.py` is the scheduler, configured by `configs/baseline.json`. It writes `progress.txt` and `metrics.tsv` in the run directory, and `evals/summarize.py` turns results into scores over the full denominators.
 
 ## Scope
 
@@ -90,6 +102,9 @@ Every checkpoint we report, including the base model, runs in both:
 - Base and trained models must run in the identical version and configuration.
 - EvalScope has no built-in OpenHands runner. Use OpenHands' own evaluation repo, `OpenHands/benchmarks` (MIT), which has `swebench`, `swebenchmultilingual`, `swegym`, and `swesmith` directories. Check that its grading matches Track A's, and that it counts crashed tasks as failures.
 - OpenCode was tried first and dropped. Its smoke results (job 52227) don't carry over.
+- **Settings needed to run it locally, none of which change what the model sees:** `IMAGE_TAG_PREFIX` set to the SDK's short SHA, because its local build path otherwise fails on every SWE-bench task; its own `HF_DATASETS_CACHE`, because its `datasets` 3.0.1 can't read a cache made by EvalScope's 4.8.4; and the model URL set to the Docker gateway, because its containers can't reach the node's IP.
+- **`--n-critic-runs 1`** replaces the default of 3, which could spend up to 750 steps instead of the 250-step budget.
+- **Stuck runs are model failures:** OpenHands' stuck detector ends runs where the model keeps repeating itself and reports no prediction. These count as failures under their own `agent_stuck` outcome, not as crashes.
 
 ## Target model
 
@@ -187,6 +202,7 @@ Observed on 2026-11-01. Re-check before relying on them.
 - **Containers:** Docker works on compute nodes for members of the `docker` group, including this account (checked on `ip-10-0-129-171`). Enroot is also installed.
 - **Docker image storage is per node, not on `/fsx`:** the root is `/opt/sagemaker/docker/data-root`, on a 500 GB volume shared with other users (279 GB free on the node checked). Some nodes keep Docker on the small root disk instead, so check before picking one.
 - **SWE-bench images don't all fit:** earlier runs measured about 2 GB per Multilingual image, or about 600 GB for the full set. Verified images are larger per image when compressed (about 1.3 GB vs 0.6 GB), so expect it not to fit either. Pull images in a sliding window, which needs about 150 GB free. EvalScope's docs say about 130 GB for Verified, but don't rely on that.
+- **Docker Hub limit:** logged in as `dhruvsavot`, pulls are limited to 200 per hour per account (measured 2026-11-02; anonymous is 100 per hour per IP). The login lives in the shared home directory, so it works on compute nodes. Check with `scripts/docker_hub_login.sh --check`.
 - **Docker is shared:** other people's containers run on this daemon. Never run broad cleanup such as `docker system prune` or stop containers we didn't start.
 
 ## Working conventions

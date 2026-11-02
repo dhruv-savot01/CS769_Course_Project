@@ -1,0 +1,613 @@
+"""Serve the model and run every (suite, task, harness) job on one node, as fast as the node allows.
+
+Each job is its own process from a shared queue, so a finished slot refills immediately and a slow
+task never holds up others. Task images are pulled ahead of the queue, shared by both harnesses, and
+removed once both have graded the task. Rerunning with the same --run-dir resumes.
+
+  python evals/baseline.py --config configs/baseline.json --run-dir DIR --suites verified,multilingual
+  python evals/baseline.py --config configs/baseline.json --run-dir DIR --suites swe_gym --ids a,b,c
+"""
+import argparse
+import ast
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import threading
+import time
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+HARNESSES = ('evalscope', 'openhands')
+EVAL_PYTHON = '/fsx/dhruv.savot/envs/cs769-eval/bin/python'
+
+
+def sh(*cmd, timeout=None):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+
+
+def docker_free_gb():
+    root = sh('docker', 'info', '-f', '{{.DockerRootDir}}', timeout=60).stdout.strip()
+    return shutil.disk_usage(root).free / 1e9
+
+
+def base_image(suite, instance_id):
+    if suite == 'swe_gym':
+        return f"xingyaoww/sweb.eval.x86_64.{instance_id.replace('__', '_s_')}:latest"
+    return f"swebench/sweb.eval.x86_64.{instance_id.replace('__', '_1776_').lower()}:latest"
+
+
+def hub_pulls_remaining():
+    url = 'https://auth.docker.io/token?service=registry.docker.io&scope=repository:ratelimitpreview/test:pull'
+    try:
+        config = json.loads((Path.home() / '.docker/config.json').read_text()) if (Path.home() / '.docker/config.json').exists() else {}
+        auth = config.get('auths', {}).get('https://index.docker.io/v1/', {}).get('auth')
+        # The quota belongs to the Docker Hub account when logged in, and to the IP otherwise.
+        headers = {'Authorization': f'Basic {auth}'} if auth else {}
+        token = json.load(urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=20))['token']
+        request = urllib.request.Request('https://registry-1.docker.io/v2/ratelimitpreview/test/manifests/latest',
+                                         method='HEAD', headers={'Authorization': f'Bearer {token}'})
+        header = urllib.request.urlopen(request, timeout=20).headers.get('ratelimit-remaining', '100')
+        return int(header.split(';')[0])
+    except Exception:
+        return 100
+
+
+def task_digest(rows):
+    """Fingerprint of which tasks a harness sees, so both can be checked against the same data."""
+    pairs = sorted(f"{r['instance_id']}:{r['base_commit']}" for r in rows)
+    return {'tasks': len(pairs), 'digest': hashlib.sha256('\n'.join(pairs).encode()).hexdigest()}
+
+
+# Runs inside OpenHands' environment, because its older `datasets` can't read a cache made by a newer one.
+OPENHANDS_FETCH = '''
+import hashlib, json, sys
+from datasets import load_dataset
+rows = load_dataset(sys.argv[1], split=sys.argv[2])
+pairs = sorted(f"{i}:{c}" for i, c in zip(rows['instance_id'], rows['base_commit']))
+print('DATASET', json.dumps({'tasks': len(pairs), 'digest': hashlib.sha256('\\n'.join(pairs).encode()).hexdigest(),
+                             'file': rows.cache_files[0]['filename']}))
+'''
+
+
+def fetch_json(command, env, what):
+    """Run a dataset fetch, retrying Hugging Face rate limits, and return its DATASET line."""
+    for attempt in range(4):
+        done = subprocess.run(command, capture_output=True, text=True, env=env, cwd='/')
+        lines = [line for line in done.stdout.splitlines() if line.startswith('DATASET ')]
+        if done.returncode == 0 and lines:
+            return json.loads(lines[-1].split(' ', 1)[1])
+        time.sleep(60 * (attempt + 1))
+    raise RuntimeError(f'could not fetch {what}:\n{done.stderr[-2000:]}')
+
+
+def prefetch(config, run_dir, suites):
+    """Fill each harness's dataset cache while online, since jobs run offline, and check they see the same tasks."""
+    from datasets import load_dataset
+    sources = {}
+    for suite in suites:
+        spec = config['suites'][suite]
+        rows = load_dataset(spec['dataset'], split=spec['split'])
+        seen = {'runner': {**task_digest(rows), 'file': rows.cache_files[0]['filename']}}
+        openhands = config['openhands']
+        seen['openhands'] = fetch_json(
+            [f"{openhands['repo']}/.venv/bin/python", '-c', OPENHANDS_FETCH, spec['dataset'], spec['split']],
+            {**os.environ, 'HF_DATASETS_CACHE': openhands['datasets_cache'], 'OPENHANDS_SUPPRESS_BANNER': '1'}, f'{suite} for OpenHands')
+        seen['evalscope'] = fetch_json(
+            [EVAL_PYTHON, str(REPO / 'evals/run_evalscope_task.py'), '--prefetch', '--config', str(run_dir / 'config.json'),
+             '--suite', suite, '--instance', '', '--out', '', '--api-url', ''], dict(os.environ), f'{suite} for EvalScope')
+        digests = {v['digest'] for v in seen.values()}
+        if len(digests) != 1:
+            raise RuntimeError(f'{suite}: harnesses see different tasks: {seen}')
+        sources[suite] = seen
+    (run_dir / 'dataset_sources.json').write_text(json.dumps(sources, indent=1))
+
+
+def as_list(value):
+    return value if isinstance(value, list) else ast.literal_eval(value) if value else []
+
+
+class Server:
+    """vLLM replicas behind one proxy."""
+
+    def __init__(self, config, run_dir):
+        self.config, self.serving = config, config['serving']
+        self.logs = run_dir / 'logs'
+        self.processes = []
+        self.ports = []
+
+    def start(self):
+        env = {**os.environ, 'VLLM_USE_FLASHINFER_SAMPLER': '0',
+               'PATH': f"{Path(self.serving['vllm']).parent}:{os.environ['PATH']}"}
+        share = 0.9 / self.serving['replicas_per_gpu']
+        port = self.serving['backend_port_base']
+        for gpu in self.serving['gpus']:
+            for replica in range(self.serving['replicas_per_gpu']):
+                log = open(self.logs / f'vllm-gpu{gpu}-{replica}.log', 'a')
+                self.processes.append(subprocess.Popen(
+                    [self.serving['vllm'], 'serve', self.config['model']['path'],
+                     '--served-model-name', self.config['model']['name'], '--host', '127.0.0.1', '--port', str(port),
+                     '--gpu-memory-utilization', str(share), *self.serving['args']],
+                    env={**env, 'CUDA_VISIBLE_DEVICES': str(gpu)}, stdout=log, stderr=log))
+                self.ports.append(port)
+                port += 1
+                if replica + 1 < self.serving['replicas_per_gpu']:
+                    self._wait_for(self.ports[-1:])  # vLLM checks free GPU memory at startup, so stagger per GPU
+        log = open(self.logs / 'proxy.log', 'a')
+        self.processes.append(subprocess.Popen(
+            [self.serving['python'], str(REPO / 'evals/lb_proxy.py'), str(self.serving['proxy_port']), *map(str, self.ports)],
+            stdout=log, stderr=log))
+        self._wait_for(self.ports)
+
+    def _wait_for(self, ports):
+        for port in ports:
+            while True:
+                try:
+                    urllib.request.urlopen(f'http://127.0.0.1:{port}/health', timeout=5)
+                    break
+                except Exception:
+                    if any(p.poll() is not None for p in self.processes):
+                        raise RuntimeError('a vLLM replica exited during startup; see logs/')
+                    time.sleep(10)
+
+    def stats(self):
+        waiting = running = 0
+        kv = []
+        for port in self.ports:
+            try:
+                text = urllib.request.urlopen(f'http://127.0.0.1:{port}/metrics', timeout=10).read().decode()
+            except Exception:
+                continue
+            value = lambda name: sum(float(v) for v in re.findall(rf'^vllm:{name}\{{.*\}} (\S+)$', text, re.M))
+            waiting += value('num_requests_waiting')
+            running += value('num_requests_running')
+            kv.append(value('kv_cache_usage_perc'))
+        return {'waiting': waiting, 'running': running, 'kv': max(kv) if kv else 0.0}
+
+    def healthy(self):
+        return all(p.poll() is None for p in self.processes)
+
+    def stop(self):
+        for process in self.processes:
+            process.terminate()
+
+
+class Runner:
+
+    def __init__(self, config, run_dir, suites, ids, proxy_url):
+        self.config, self.sched, self.run_dir = config, config['scheduler'], run_dir
+        self.proxy_url = proxy_url
+        self.lock = threading.Lock()
+        self.tasks = {}
+        self.slots = self.sched['slots_start']
+        self.running = 0
+        self.stopping = None
+        self.pulling, self.ready = set(), set()
+        self.children = set()
+        self.outcomes = []  # Crash flag of each job, in the order jobs finish.
+        self.pulled_file = run_dir / 'pulled_images.txt'
+        self.pulled = set(self.pulled_file.read_text().split()) if self.pulled_file.exists() else set()
+        self.grade_gate = threading.Semaphore(self.sched['grade_workers'])
+        self.started_at = time.time()
+        foreign_file = run_dir / 'build_cache_foreign.txt'
+        if not foreign_file.exists():
+            foreign_file.write_text('\n'.join(row['ID'] for row in self.build_cache()))
+        self.foreign_cache = set(foreign_file.read_text().split())
+        self.load_tasks(suites, ids)
+
+    def load_tasks(self, suites, ids):
+        from datasets import load_dataset
+        for suite in suites:
+            spec = self.config['suites'][suite]
+            rows = load_dataset(spec['dataset'], split=spec['split'])
+            rows = [r for r in rows if not ids or r['instance_id'] in ids]
+            if 'size' in spec and not ids and len(rows) != spec['size']:
+                raise ValueError(f"{suite}: expected {spec['size']} tasks, found {len(rows)}")
+            for row in rows:
+                key = (suite, row['instance_id'])
+                folder = self.run_dir / 'tasks' / suite / row['instance_id']
+                folder.mkdir(parents=True, exist_ok=True)
+                row = {**row, 'FAIL_TO_PASS': as_list(row['FAIL_TO_PASS']), 'PASS_TO_PASS': as_list(row['PASS_TO_PASS'])}
+                (folder / 'instance.json').write_text(json.dumps(row, default=str))
+                self.tasks[key] = {
+                    'folder': folder, 'image': base_image(suite, row['instance_id']),
+                    'jobs': {h: 'done' if (folder / h / 'result.json').exists() else 'todo' for h in HARNESSES},
+                    'tries': {h: 0 for h in HARNESSES},
+                    'cleaned': False, 'pull_rounds': 0,
+                    'foreign_containers': set(), 'foreign_agent_images': set(),
+                }
+
+    def job_env(self, harness):
+        env = {**os.environ, 'HF_HUB_OFFLINE': '1', 'HF_DATASETS_OFFLINE': '1'}
+        if harness == 'openhands':
+            env['EXTENSIONS_REF'] = self.config['openhands']['extensions_ref']
+            env['HF_DATASETS_CACHE'] = self.config['openhands']['datasets_cache']
+            # OpenHands' local build path creates this tag but expects one with a Dockerfile hash added,
+            # so it fails on every SWE-bench task. This documented setting only changes the tag's name.
+            env['IMAGE_TAG_PREFIX'] = self.config['openhands']['sdk_commit'][:7]
+            env['BUILDX_BUILDER'] = 'default'  # Build here, never on a Docker Build Cloud builder.
+        return env
+
+    def run_job(self, key, harness):
+        suite, instance_id = key
+        task = self.tasks[key]
+        out = task['folder'] / harness
+        if out.exists():
+            shutil.rmtree(out)  # A retry starts clean, and resume only skips jobs with a result.
+        out.mkdir(parents=True)
+        started = time.time()
+        log = open(out / 'job.log', 'w')
+        try:
+            if harness == 'evalscope':
+                command = [EVAL_PYTHON, str(REPO / 'evals/run_evalscope_task.py'), '--config', str(self.run_dir / 'config.json'),
+                           '--suite', suite, '--instance', instance_id, '--out', str(out), '--api-url', self.proxy_url]
+                self.run_process(command, log, harness)
+            else:
+                self.run_openhands(key, out, log)
+                if not self.stopping:
+                    with self.grade_gate:
+                        self.release_slot()
+                        try:
+                            self.run_process([EVAL_PYTHON, str(REPO / 'evals/grade_patch.py'), '--suite', suite,
+                                              '--instance-file', str(task['folder'] / 'instance.json'), '--out', str(out)], log, 'grade')
+                        finally:
+                            self.take_slot()
+        except Exception as error:
+            log.write(f'\njob failed: {error!r}\n')
+        log.close()
+        self.finish_job(key, harness, out, time.time() - started)
+
+    def run_process(self, command, log, harness, cwd=None, extra_env=None):
+        with self.lock:
+            if self.stopping:
+                return
+            process = subprocess.Popen(command, stdout=log, stderr=log, env={**self.job_env(harness), **(extra_env or {})},
+                                       cwd=cwd, start_new_session=True)
+            self.children.add(process)
+        try:
+            process.wait(timeout=self.sched['job_timeout_s'])
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+            raise
+        finally:
+            with self.lock:
+                self.children.discard(process)
+
+    def container_proxy_url(self):
+        """OpenHands calls the model from inside its container, which can reach the Docker gateway but not the node's IP."""
+        gateway = sh('docker', 'network', 'inspect', 'bridge', '-f', '{{(index .IPAM.Config 0).Gateway}}', timeout=60).stdout.strip()
+        return f"http://{gateway}:{self.config['serving']['proxy_port']}/v1"
+
+    def run_openhands(self, key, out, log):
+        suite, instance_id = key
+        spec, oh = self.config['suites'][suite], self.config['openhands']
+        (out / 'select.txt').write_text(instance_id + '\n')
+        (out / 'llm.json').write_text(json.dumps({
+            'model': f"openai/{self.config['model']['name']}", 'base_url': self.container_proxy_url(), 'api_key': 'EMPTY',
+            'timeout': self.config['request_timeout_s'], **{k: v for k, v in self.config['sampling'].items() if k != 'presence_penalty'},
+        }))
+        env_note = {}
+        if suite == 'swe_gym':
+            env_note['OPENHANDS_SWEBENCH_IMAGE_TEMPLATE'] = 'docker.io/xingyaoww/sweb.eval.x86_64.{repo}_s_{name}:latest'
+        command = [f"{oh['repo']}/.venv/bin/{spec['openhands']}", str(out / 'llm.json'), '--dataset', spec['dataset'], '--split', spec['split'],
+                   '--select', str(out / 'select.txt'), '--workspace', 'docker', '--max-iterations', str(self.config['max_steps']),
+                   '--num-workers', '1', '--n-critic-runs', str(oh['n_critic_runs']), '--max-retries', str(oh['max_retries']),
+                   '--output-dir', str(out / 'run')]
+        self.run_process(command, log, 'openhands', cwd=oh['repo'], extra_env=env_note)
+
+    def record(self, key, harness, result, crashed, seconds):
+        """Store a job's final result. A crash stays in the denominator as a failure. Call with the lock held."""
+        task = self.tasks[key]
+        result.update(harness=harness, suite=key[0], instance_id=key[1], tries=task['tries'][harness],
+                      seconds=round(seconds), crashed=crashed)
+        path = task['folder'] / harness / 'result.json'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(result))
+        task['jobs'][harness] = 'done'
+        self.outcomes.append(crashed)
+        self.check_early_stop()
+
+    def finish_job(self, key, harness, out, seconds):
+        task = self.tasks[key]
+        result_path = out / 'result.json'
+        result = json.loads(result_path.read_text()) if result_path.exists() else None
+        crashed = result is None or result['status'] != 'graded'
+        with self.lock:
+            self.running -= 1
+            if crashed and self.stopping:
+                # We killed this job ourselves, so it isn't a task failure. A resume reruns it.
+                result_path.unlink(missing_ok=True)
+                task['jobs'][harness] = 'todo'
+                return
+            task['tries'][harness] += 1
+            if crashed and task['tries'][harness] < self.sched['max_infra_tries']:
+                task['jobs'][harness] = 'todo'
+            else:
+                if crashed:
+                    result = {'status': 'crashed', 'resolved': False, 'patch': '', 'steps': None, 'malformed_turns': None}
+                self.record(key, harness, result, crashed, seconds)
+
+    def release_slot(self):
+        with self.lock:
+            self.running -= 1
+
+    def take_slot(self):
+        with self.lock:
+            self.running += 1
+
+    def check_early_stop(self):
+        """Stop once if too many of the first jobs to finish crashed. Call with the lock held."""
+        after = self.sched['early_stop_after']
+        if len(self.outcomes) == after and sum(self.outcomes) / after > self.sched['early_stop_infra_fraction']:
+            self.stopping = f'{sum(self.outcomes)}/{after} of the first jobs crashed'
+
+    def containers_of(self, image):
+        return set(sh('docker', 'ps', '-aq', '--filter', f'ancestor={image}', timeout=120).stdout.split())
+
+    def task_containers(self, task):
+        # BuildKit images don't record their parent, so the agent images' containers need looking up separately.
+        return set().union(*(self.containers_of(image) for image in [task['image'], *self.agent_images_of(task)]))
+
+    def agent_images_of(self, task):
+        name = task['image'].split('/')[-1].split(':')[0]
+        listed = [line.split(' ', 1) for line in sh('docker', 'images', '--format', '{{.ID}} {{.Repository}}:{{.Tag}}', timeout=120).stdout.splitlines()]
+        agent = [(image_id, tag) for image_id, tag in listed if tag.startswith('ghcr.io/openhands/eval-agent-server:')]
+        # The dashes matter: moto-604 must not match moto-6041. One image has several tags, not all containing
+        # the full name, so find it by this tag and then take every tag it has.
+        ids = {image_id for image_id, tag in agent if f'-{name}-' in tag}
+        return {tag for image_id, tag in agent if image_id in ids}
+
+    def pull_image(self, key):
+        task = self.tasks[key]
+        image = task['image']
+        present = sh('docker', 'image', 'inspect', image, timeout=120).returncode == 0
+        ours = image in self.pulled
+        if not present:
+            while hub_pulls_remaining() <= 10:
+                time.sleep(60)
+            for attempt in range(5):
+                if sh('docker', 'pull', '-q', image).returncode == 0:
+                    present = ours = True
+                    break
+                time.sleep(60)
+        if present and ours:
+            self.remove_containers(task)  # Left by an interrupted run of ours.
+        if present and not ours:
+            # Someone else's image: leave it, and whatever already runs from it, in place when we clean up.
+            task['foreign_containers'] = self.task_containers(task)
+            task['foreign_agent_images'] = self.agent_images_of(task)
+        digest = sh('docker', 'inspect', '-f', '{{index .RepoDigests 0}}', image, timeout=120).stdout.strip() if present else ''
+        with self.lock:
+            self.pulling.discard(image)
+            if ours and image not in self.pulled:
+                self.pulled.add(image)
+                with open(self.pulled_file, 'a') as f:
+                    f.write(image + '\n')
+            if present:
+                self.ready.add(image)
+            else:
+                task['pull_rounds'] += 1
+                if task['pull_rounds'] >= self.sched['max_pull_rounds']:
+                    for harness in HARNESSES:
+                        if task['jobs'][harness] == 'todo':
+                            self.record(key, harness, {'status': 'crashed', 'reason': 'image_pull_failed', 'resolved': False,
+                                                       'patch': '', 'steps': None, 'malformed_turns': None}, True, 0)
+            with open(self.run_dir / 'images.tsv', 'a') as f:
+                f.write(f"{image}\t{digest or 'PULL_FAILED'}\t{'pulled' if ours else 'preexisting'}\n")
+
+    def remove_containers(self, task):
+        containers = self.task_containers(task) - task['foreign_containers']
+        if containers:
+            sh('docker', 'rm', '-f', *containers, timeout=300)
+
+    def clean_task(self, key):
+        """Once both harnesses are done, remove what this run created for the task, and nothing else."""
+        task = self.tasks[key]
+        self.remove_containers(task)
+        for image in self.agent_images_of(task) - task['foreign_agent_images']:
+            sh('docker', 'rmi', image, timeout=600)
+        if task['image'] in self.pulled:
+            sh('docker', 'rmi', task['image'], timeout=600)
+        with self.lock:
+            self.ready.discard(task['image'])
+
+    def shut_down_jobs(self):
+        """Kill running jobs and their containers. Images stay, so a resume on this node doesn't pull them again."""
+        with self.lock:
+            # Not judged by job state: SIGTERM reaches jobs too, so they may already have been marked idle.
+            active = [t for t in self.tasks.values() if t['image'] in self.ready and not t['cleaned']]
+            children = list(self.children)
+        for process in children:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        with ThreadPoolExecutor(16) as pool:
+            list(pool.map(self.remove_containers, active))
+
+    def build_cache(self):
+        rows = sh('docker', 'buildx', 'du', '--builder', 'default', '--format', 'json', timeout=300).stdout.splitlines()
+        return [json.loads(row) for row in rows]
+
+    def prune_build_cache(self):
+        """Removing an image doesn't free its build cache, which grows by gigabytes per task. Prune only what this run added.
+        Off unless scheduler.max_build_cache_gb is set, since it writes to the shared Docker daemon's cache."""
+        limit = self.sched['max_build_cache_gb']
+        if limit is None:
+            return
+        units = {'B': 1e-9, 'kB': 1e-6, 'KB': 1e-6, 'MB': 1e-3, 'GB': 1, 'TB': 1e3}
+        size = lambda text: float(re.match(r'[\d.]+', text)[0]) * units[re.search(r'[a-zA-Z]+', text)[0]]
+        ours = [row for row in self.build_cache() if row['ID'] not in self.foreign_cache]
+        if sum(size(row['Size']) for row in ours) > limit:
+            filters = [arg for row in ours for arg in ('--filter', f"id={row['ID']}")]
+            sh('docker', 'buildx', 'prune', '--builder', 'default', '-f', *filters, timeout=1800)
+
+    def adjust_slots(self, stats, gpu_load):
+        s, replicas = self.sched, max(1, len(self.config['serving']['gpus']) * self.config['serving']['replicas_per_gpu'])
+        cpu = os.getloadavg()[0] / (os.cpu_count() or 1)
+        mem = sh('free', '-b').stdout.split('\n')[1].split()
+        mem_used = int(mem[2]) / int(mem[1])
+        pressure = (stats['waiting'] > s['queue_high_per_replica'] * replicas or stats['kv'] > s['kv_high']
+                    or cpu > s['cpu_high'] or mem_used > s['mem_high'])
+        room = stats['waiting'] <= s['queue_low_per_replica'] * replicas and self.running >= self.slots - s['slots_step']
+        with self.lock:
+            if pressure:
+                self.slots = max(s['slots_min'], self.slots - s['slots_step'])
+            elif room:
+                self.slots = min(s['slots_max'], self.slots + s['slots_step'])
+        return cpu, mem_used
+
+    def monitor(self, server):
+        metrics = open(self.run_dir / 'metrics.tsv', 'a')
+        idle_minutes = 0
+        while True:
+            time.sleep(60)
+            stats = server.stats()
+            smi = sh('nvidia-smi', '--query-gpu=utilization.gpu', '--format=csv,noheader,nounits', timeout=60).stdout.split()
+            gpu = sum(map(float, smi)) / max(1, len(smi))
+            cpu, mem = self.adjust_slots(stats, gpu)
+            # Hung jobs raise no crash, so nothing else would notice until the job timeout hours later.
+            with self.lock:
+                busy = self.running > 0
+            idle_minutes = idle_minutes + 1 if busy and stats['running'] + stats['waiting'] == 0 else 0
+            if idle_minutes >= self.sched['stall_stop_minutes']:
+                self.stopping = f'jobs are running but the model got no requests for {idle_minutes} minutes'
+            with self.lock:
+                done = {h: sum(t['jobs'][h] == 'done' for t in self.tasks.values()) for h in HARNESSES}
+                total, running, slots, ready = len(self.tasks), self.running, self.slots, len(self.ready)
+            try:
+                self.prune_build_cache()
+            except Exception as error:
+                print(f'build cache prune failed: {error!r}', flush=True)
+            free = docker_free_gb()
+            if free < self.sched['stop_free_docker_gb']:
+                self.stopping = f'only {free:.0f} GB free for Docker'
+            elapsed = (time.time() - self.started_at) / 3600
+            finished = sum(done.values())
+            rate = finished / elapsed if elapsed else 0
+            eta = (2 * total - finished) / rate if rate else float('inf')
+            metrics.write(f"{time.time():.0f}\t{gpu:.1f}\t{stats['running']:.0f}\t{stats['waiting']:.0f}\t{stats['kv']:.3f}"
+                          f"\t{running}\t{slots}\t{ready}\t{free:.0f}\t{cpu:.2f}\t{mem:.2f}\t{finished}\n")
+            metrics.flush()
+            (self.run_dir / 'progress.txt').write_text(
+                f"evalscope {done['evalscope']}/{total}, openhands {done['openhands']}/{total}, {rate:.1f} jobs/h, ETA {eta:.1f} h\n"
+                f"GPU {gpu:.0f}%, vLLM running {stats['running']:.0f}, waiting {stats['waiting']:.0f}, KV {stats['kv']:.0%}\n"
+                f"slots {running}/{slots}, images ready {ready}, Docker free {free:.0f} GB, CPU {cpu:.0%}, memory {mem:.0%}\n")
+
+    def run(self, server):
+        limit = self.sched['pull_workers']
+        pulls, jobs = ThreadPoolExecutor(limit), ThreadPoolExecutor(self.sched['slots_max'] + self.sched['grade_workers'])
+        cleaner = ThreadPoolExecutor(4)
+        threading.Thread(target=self.monitor, args=(server,), daemon=True).start()
+        timeouts = ['bash', str(REPO / 'evals/command_timeout.sh')]
+        watchdog = subprocess.Popen(timeouts, env={**os.environ, 'LIMIT': str(self.sched['command_timeout_s']),
+                                                   'LOG': str(self.run_dir / 'logs/command-timeouts.log')})
+        try:
+            while not self.stopping:
+                if not server.healthy():
+                    self.stopping = 'a vLLM replica or the proxy died'
+                    break
+                with self.lock:
+                    pending = [k for k, t in self.tasks.items() if any(s != 'done' for s in t['jobs'].values())]
+                    for key, task in self.tasks.items():
+                        if key not in pending and not task['cleaned']:
+                            task['cleaned'] = True
+                            cleaner.submit(self.clean_task, key)
+                    if not pending and all(t['cleaned'] for t in self.tasks.values()):
+                        break
+                    waiting_on_image = [k for k in pending if self.tasks[k]['image'] not in self.ready]
+                    unstarted_ready = sum(1 for k in pending if self.tasks[k]['image'] in self.ready
+                                          and any(s == 'todo' for s in self.tasks[k]['jobs'].values()))
+                    want_pulls = max(0, self.slots - self.running + self.sched['ready_images_ahead'] - unstarted_ready - len(self.pulling))
+                    # Tasks on disk still grow when OpenHands builds on them, so leave room for that.
+                    to_build = sum(1 for k in pending if self.tasks[k]['image'] in self.ready and self.tasks[k]['jobs']['openhands'] != 'done')
+                    free = docker_free_gb() - self.sched['task_disk_growth_gb'] * (to_build + len(self.pulling)) if want_pulls else 0
+                    for key in waiting_on_image:
+                        image = self.tasks[key]['image']
+                        if all(s == 'done' for s in self.tasks[key]['jobs'].values()):
+                            continue
+                        if want_pulls <= 0 or free < self.sched['min_free_docker_gb'] or len(self.pulling) >= limit:
+                            break
+                        if image not in self.pulling:
+                            self.pulling.add(image)
+                            pulls.submit(self.pull_image, key)
+                            want_pulls -= 1
+                            free -= self.sched['task_disk_growth_gb']
+                    for key in pending:
+                        task = self.tasks[key]
+                        if task['image'] not in self.ready:
+                            continue
+                        for harness in HARNESSES:
+                            if task['jobs'][harness] == 'todo' and self.running < self.slots:
+                                task['jobs'][harness] = 'running'
+                                self.running += 1
+                                jobs.submit(self.run_job, key, harness)
+                time.sleep(5)
+        finally:
+            watchdog.terminate()
+            if self.stopping:
+                self.shut_down_jobs()
+            jobs.shutdown(wait=True, cancel_futures=True)
+            pulls.shutdown(wait=False, cancel_futures=True)
+            cleaner.shutdown(wait=True)
+        return self.stopping
+
+
+def write_manifest(config, run_dir):
+    git = lambda *a, cwd=REPO: sh('git', '-C', str(cwd), *a).stdout.strip()
+    oh = config['openhands']['repo']
+    manifest = {
+        'git_sha': git('rev-parse', 'HEAD'), 'dirty': bool(git('status', '--porcelain')),
+        'host': os.uname().nodename, 'slurm_job': os.environ.get('SLURM_JOB_ID'), 'started': time.strftime('%FT%TZ', time.gmtime()),
+        'openhands_commit': git('rev-parse', 'HEAD', cwd=oh), 'openhands_sdk': git('rev-parse', 'HEAD', cwd=f'{oh}/vendor/software-agent-sdk'),
+        'eval_packages': sh(EVAL_PYTHON, '-m', 'pip', 'freeze').stdout.split() or sh('uv', 'pip', 'freeze', '--python', EVAL_PYTHON).stdout.split(),
+        'vllm': sh(config['serving']['python'], '-c', 'import vllm;print(vllm.__version__)').stdout.strip().split('\n')[-1],
+    }
+    (run_dir / 'manifest.json').write_text(json.dumps(manifest, indent=1))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--config', required=True)
+    parser.add_argument('--run-dir', required=True)
+    parser.add_argument('--suites', required=True)
+    parser.add_argument('--ids', default='')
+    args = parser.parse_args()
+    config = json.loads(Path(args.config).read_text())
+    run_dir = Path(args.run_dir)
+    (run_dir / 'logs').mkdir(parents=True, exist_ok=True)
+    (run_dir / 'config.json').write_text(json.dumps(config, indent=1))
+    write_manifest(config, run_dir)
+
+    free = docker_free_gb()
+    needed = config['scheduler']['preflight_free_docker_gb'] if not args.ids else 50
+    print(f'{os.uname().nodename}: Docker free {free:.0f} GB, Docker Hub pulls left {hub_pulls_remaining()}', flush=True)
+    if free < needed:
+        raise SystemExit(f'only {free:.0f} GB free for Docker, need {needed} GB; use another node')
+
+    host_ip = sh('hostname', '-I').stdout.split()[0]
+    proxy_url = f"http://{host_ip}:{config['serving']['proxy_port']}/v1"
+    server = Server(config, run_dir)
+    try:
+        suites = args.suites.split(',')
+        prefetch(config, run_dir, suites)
+        runner = Runner(config, run_dir, suites, set(filter(None, args.ids.split(','))), proxy_url)
+        # scancel and the Slurm time limit send SIGTERM. Stop cleanly so no false failures get recorded.
+        signal.signal(signal.SIGTERM, lambda *_: setattr(runner, 'stopping', 'received SIGTERM'))
+        server.start()
+        print(f"{time.strftime('%T')} serving at {proxy_url}", flush=True)
+        stopped = runner.run(server)
+        print(f"{time.strftime('%T')} {'STOPPED: ' + stopped if stopped else 'finished'}", flush=True)
+        raise SystemExit(1 if stopped else 0)
+    finally:
+        server.stop()
+
+
+if __name__ == '__main__':
+    main()
