@@ -186,6 +186,32 @@ class Server:
             process.terminate()
 
 
+class RemoteServer:
+    """A node's view of another node's model server, for a node that only runs sandboxes."""
+
+    def __init__(self, url):
+        self.url = url
+        self.checked_at, self.ok, self.failures = 0, True, 0
+
+    def stats(self):
+        # Slots here are limited by this node's disk, and the serving node watches its own queue.
+        return {'waiting': 0, 'running': 1, 'kv': 0.0}
+
+    def healthy(self):
+        if time.time() - self.checked_at > 15:
+            self.checked_at = time.time()
+            try:
+                urllib.request.urlopen(f'{self.url}/models', timeout=10)
+                self.failures = 0
+            except Exception:
+                self.failures += 1
+            self.ok = self.failures < 2
+        return self.ok
+
+    def stop(self):
+        pass
+
+
 class Runner:
 
     def __init__(self, config, run_dir, node_dir, suites, ids, proxy_url):
@@ -315,6 +341,8 @@ class Runner:
 
     def container_proxy_url(self):
         """OpenHands calls the model from inside its container, which can reach the Docker gateway but not the node's IP."""
+        if self.config.get('remote_model_url'):
+            return self.config['remote_model_url']
         gateway = sh('docker', 'network', 'inspect', 'bridge', '-f', '{{(index .IPAM.Config 0).Gateway}}', timeout=60).stdout.strip()
         return f"http://{gateway}:{self.config['serving']['proxy_port']}/v1"
 
@@ -622,8 +650,10 @@ def main():
     parser.add_argument('--run-dir', required=True)
     parser.add_argument('--suites', required=True)
     parser.add_argument('--ids', default='')
+    parser.add_argument('--model-url', default='', help="Use another node's model server, and run only sandboxes here")
     args = parser.parse_args()
     config = json.loads(Path(args.config).read_text())
+    config['remote_model_url'] = args.model_url or None
     run_dir = Path(args.run_dir)
     node_dir = run_dir / 'nodes' / os.uname().nodename
     (node_dir / 'logs').mkdir(parents=True, exist_ok=True)
@@ -635,22 +665,31 @@ def main():
     print(f'{os.uname().nodename}: Docker free {free:.0f} GB, Docker Hub pulls left {hub_pulls_remaining()}', flush=True)
     if free < needed:
         raise SystemExit(f'only {free:.0f} GB free for Docker, need {needed} GB; use another node')
-    busy = busy_gpus(config['serving']['gpus'])
+    busy = busy_gpus(config['serving']['gpus']) if not args.model_url else None
     if busy:
         raise SystemExit(f'GPUs already in use on {os.uname().nodename} (MiB by index): {busy}; use another node')
 
     host_ip = sh('hostname', '-I').stdout.split()[0]
-    proxy_url = f"http://{host_ip}:{config['serving']['proxy_port']}/v1"
-    server = Server(config, node_dir)
+    proxy_url = args.model_url or f"http://{host_ip}:{config['serving']['proxy_port']}/v1"
+    if args.model_url:
+        # A task's container calls the model itself, so check from inside one before claiming any tasks.
+        probe = f"import urllib.request; urllib.request.urlopen('{args.model_url}/models', timeout=20); print('ok')"
+        reached = sh('docker', 'run', '--rm', 'python:3.12-slim', 'python', '-c', probe, timeout=300)
+        if reached.stdout.strip() != 'ok':
+            raise SystemExit(f'containers here cannot reach {args.model_url}: {reached.stderr[-300:]}')
+    server = RemoteServer(args.model_url) if args.model_url else Server(config, node_dir)
     try:
         suites = args.suites.split(',')
         prefetch(config, node_dir, suites)
         runner = Runner(config, run_dir, node_dir, suites, set(filter(None, args.ids.split(','))), proxy_url)
         # scancel and the Slurm time limit send SIGTERM. Stop cleanly so no false failures get recorded.
         signal.signal(signal.SIGTERM, lambda *_: setattr(runner, 'stopping', 'received SIGTERM'))
-        server.start()
+        if not args.model_url:
+            server.start()
         print(f"{time.strftime('%T')} serving at {proxy_url}", flush=True)
         stopped = runner.run(server)
+        while not args.model_url and not stopped and sh('squeue', '-h', '-u', os.environ['USER'], '-n', 'cs769-baseline', '-t', 'R', '-o', '%i').stdout.count('\n') > 1:
+            time.sleep(60)  # Other nodes may still be using this model server.
         print(f"{time.strftime('%T')} {'STOPPED: ' + stopped if stopped else 'finished'}", flush=True)
         raise SystemExit(1 if stopped else 0)
     finally:
