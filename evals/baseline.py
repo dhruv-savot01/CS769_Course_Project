@@ -301,7 +301,8 @@ class Runner:
         for harness in HARNESSES:
             path = folder / harness / 'result.json'
             try:
-                if json.loads(path.read_text()).get('crashed'):
+                result = json.loads(path.read_text())
+                if result.get('crashed') or result.get('status') != 'graded':
                     keep = self.shared_dir / 'crashed' / folder.parent.name / folder.name / harness
                     keep.parent.mkdir(parents=True, exist_ok=True)
                     shutil.move(str(folder / harness), str(keep.with_name(f'{harness}.{int(time.time())}')))
