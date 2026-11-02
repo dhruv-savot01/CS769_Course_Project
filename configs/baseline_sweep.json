@@ -60,7 +60,7 @@
     "stall_stop_minutes": 120,
     "max_infra_tries": 3,
     "early_stop_after": 40,
-    "early_stop_infra_fraction": 0.2,
+    "early_stop_infra_fraction": 1.0,
     "queue_high_per_replica": 4,
     "queue_low_per_replica": 1,
     "kv_high": 0.9,
