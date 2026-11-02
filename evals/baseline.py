@@ -617,7 +617,8 @@ class Runner:
         threading.Thread(target=self.monitor, args=(server,), daemon=True).start()
         timeouts = ['bash', str(REPO / 'evals/command_timeout.sh')]
         watchdog = subprocess.Popen(timeouts, env={**os.environ, 'LIMIT': str(self.sched['command_timeout_s']),
-                                                   'LOG': str(self.run_dir / 'logs/command-timeouts.log')})
+                                                   'LOG': str(self.run_dir / 'logs/command-timeouts.log'),
+                                                   'IMAGES': str(self.pulled_file)})
         last_openhands_start = 0
         threading.Thread(target=self.keep_pruning, daemon=True).start()
         try:

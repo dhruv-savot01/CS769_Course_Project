@@ -8,12 +8,14 @@
 # the result and continues. Test runs during scoring don't use this wrapper and are not touched.
 LIMIT=${LIMIT:-1800}
 LOG=${LOG:?set LOG}
+IMAGES=${IMAGES:?set IMAGES}  # Images this run pulled. Containers from anything else may be someone else's, so they're left alone.
 
 exec 9> /tmp/cs769-command_timeout.lock
 flock -n 9 || { echo "command_timeout.sh is already running"; exit 1; }
 echo "$(date -u '+%F %T') started, limit ${LIMIT}s" >> "$LOG"
 while true; do
-  for c in $(docker ps --format '{{.ID}}:{{.Image}}' | grep sweb.eval); do
+  touch "$IMAGES"
+  for c in $(docker ps --format '{{.ID}}:{{.Image}}' | grep -F -f "$IMAGES"); do
     id=${c%%:*}; img=${c#*swebench/sweb.eval.x86_64.}
     docker exec "$id" ps -eo pid=,etimes=,args= 2>/dev/null \
       | awk -v lim="$LIMIT" '$2 > lim && $3 == "timeout" && $4 == "-s" && $5 == "TERM"' \
