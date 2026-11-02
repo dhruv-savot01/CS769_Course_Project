@@ -82,7 +82,9 @@ Don't count a difference between harnesses as model gain. Frontier agents and ot
 
 ## Evaluation harnesses
 
-Every checkpoint we report, including the base model, runs in both:
+**Tests now run in EvalScope only (decided 2026-11-02).** Track B describes the OpenHands baseline, which is kept for the record.
+
+The original plan ran every checkpoint in both:
 
 | Track | Harness | Purpose |
 |---|---|---|
@@ -226,6 +228,7 @@ Observed on 2026-11-01. Re-check before relying on them.
 - **2026-11-02:** the baseline may use two 8-GPU nodes, replacing the earlier one-node, 10-GPU limit, and should finish within 6 hours.
 - **2026-11-02:** the runner may prune build cache entries it created, by ID, because OpenHands' cache would otherwise fill the disk.
 - **2026-11-01:** success means the model's gain over base Qwen3.5-4B. Comparing against other models is dropped.
+- **2026-11-02:** from now on, tests run in EvalScope only. OpenHands' baseline stays on record, but it isn't part of later evaluation. This replaces the two-track plan below.
 - **2026-11-02:** benchmarks run in two tracks, EvalScope and OpenHands. Neither harness gets tuned, because that would pollute the results. This replaces the earlier plan to tune OpenCode.
 - **2026-11-01:** GPUs are allocated from whatever is free. Slurm hands out whole nodes, which rules out the original plan to combine partial nodes.
 - **2026-11-01:** training data must be public or synthetic.
