@@ -8,7 +8,7 @@ This is Project 2A (Coding Agents track). The brief names BharatGen's foundation
 
 **Deadline:** about 2026-11-15 (two weeks from 2026-11-01). Prefer the simplest approach that produces a defensible result by then.
 
-**Status:** the baseline runner works end to end on SWE-Gym in both harnesses (run `smoke4`), but the baseline itself hasn't run. RL training isn't built yet. Add commands and a code map here as they come to exist, and don't document anything that doesn't exist yet.
+**Status:** the base-model baseline is finished (`results/baseline.md`): 32.8% on Verified and 15.3% on Multilingual in EvalScope. RL training isn't built yet. Add commands and a code map here as they come to exist, and don't document anything that doesn't exist yet.
 
 ## Commands
 
