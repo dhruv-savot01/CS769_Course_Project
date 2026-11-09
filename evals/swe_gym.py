@@ -24,7 +24,7 @@ PASSING = {'PASSED', 'XFAIL'}
 
 
 def docker_image(instance_id: str) -> str:
-    return f"xingyaoww/sweb.eval.x86_64.{instance_id.replace('__', '_s_')}:latest"
+    return f"xingyaoww/sweb.eval.x86_64.{instance_id.replace('__', '_s_').lower()}:latest"
 
 
 def check_not_excluded(repo: str) -> None:
@@ -57,7 +57,7 @@ def grade(instance: Dict[str, Any], patch: str, timeout: int = 1800) -> Dict[str
     """Score a patch in a fresh container. Test files are restored before tests run, so edits to them don't count."""
     client = docker.from_env()
     container = client.containers.run(
-        docker_image(instance['instance_id']), 'tail -f /dev/null', detach=True, working_dir='/testbed'
+        docker_image(instance['instance_id']), 'tail -f /dev/null', detach=True, working_dir='/testbed', labels={'cs769.runner': '1'}
     )
     result = {'resolved': False, 'patch_applied': False, 'fail_to_pass': {}, 'pass_to_pass_failed': []}
     try:

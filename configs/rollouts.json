@@ -1,0 +1,98 @@
+{
+  "model": {
+    "name": "qwen3.5-4b",
+    "path": "/fsx/dhruv.savot/CS769_Models/Qwen3.5-4B",
+    "revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
+  },
+  "sampling": {
+    "temperature": 0.6,
+    "top_p": 0.95,
+    "top_k": 20,
+    "presence_penalty": 0.0
+  },
+  "request_timeout_s": 1800,
+  "max_steps": 250,
+  "serving": {
+    "vllm": "/fsx/dhruv.savot/envs/vllm/bin/vllm",
+    "python": "/fsx/dhruv.savot/envs/vllm/bin/python",
+    "gpus": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "replicas_per_gpu": 1,
+    "proxy_port": 18100,
+    "backend_port_base": 18110,
+    "args": [
+      "--max-model-len",
+      "262144",
+      "--language-model-only",
+      "--enable-auto-tool-choice",
+      "--tool-call-parser",
+      "qwen3_coder",
+      "--reasoning-parser",
+      "qwen3",
+      "--override-generation-config",
+      "{\"max_new_tokens\":32768}"
+    ]
+  },
+  "scheduler": {
+    "slots_start": 32,
+    "slots_min": 16,
+    "slots_max": 48,
+    "openhands_start_interval_s": 40,
+    "slots_step": 8,
+    "grade_workers": 32,
+    "pull_workers": 8,
+    "max_pull_rounds": 3,
+    "ready_images_ahead": 8,
+    "min_free_docker_gb": 30,
+    "stop_free_docker_gb": 6,
+    "task_disk_growth_gb": 6,
+    "max_build_cache_gb": 80,
+    "preflight_free_docker_gb": 10,
+    "job_timeout_s": 7200,
+    "stall_stop_minutes": 60,
+    "max_infra_tries": 3,
+    "early_stop_after": 80,
+    "early_stop_infra_fraction": 0.5,
+    "queue_high_per_replica": 4,
+    "queue_low_per_replica": 1,
+    "kv_high": 0.9,
+    "cpu_high": 0.7,
+    "mem_high": 0.85,
+    "command_timeout_s": 1800
+  },
+  "sandbox": {
+    "memory_limit": "16g",
+    "cpu_limit": 4.0
+  },
+  "openhands": {
+    "repo": "/fsx/dhruv.savot/CS769_Harnesses/openhands-benchmarks",
+    "commit": "542cb71c860c11d6a70238a1dd4b4ac7a3e0d4d2",
+    "sdk_commit": "43376f1868ffd702746080714a59c16d3f69ec12",
+    "extensions_ref": "21c88f56f02c7ebd4c3cac6ad3b7895290637348",
+    "datasets_cache": "/fsx/dhruv.savot/.cache/huggingface/datasets-openhands",
+    "n_critic_runs": 1,
+    "max_retries": 1
+  },
+  "suites": {
+    "swe_gym": {
+      "dataset": "SWE-Gym/SWE-Gym",
+      "split": "train",
+      "evalscope": "swe_gym_agentic",
+      "openhands": "swebench-infer"
+    }
+  },
+  "jobs": [
+    "evalscope.0",
+    "evalscope.1",
+    "evalscope.2",
+    "evalscope.3"
+  ]
+}

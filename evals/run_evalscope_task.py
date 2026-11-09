@@ -25,8 +25,19 @@ def prefetch(suite, adapter):
         print(f'loading stopped after filtering, as expected when no task is kept: {error!r}', file=sys.stderr)
     if not seen:
         raise SystemExit('EvalScope loaded no tasks')
-    pairs = sorted(f"{m['instance_id']}:{m['base_commit']}" for m in seen)
+    pairs = sorted(f"{m['instance_id']}:{m.get('base_commit') or m.get('image_name')}" for m in seen)
     print('DATASET', json.dumps({'tasks': len(pairs), 'digest': hashlib.sha256('\n'.join(pairs).encode()).hexdigest()}))
+
+
+def label_our_containers():
+    """Mark every container this job creates, so cleanup can tell ours from other people's. The agent never sees labels."""
+    from docker.models.containers import ContainerCollection
+    create = ContainerCollection.create
+
+    def labelled(self, *args, **kwargs):
+        kwargs['labels'] = {**(kwargs.get('labels') or {}), 'cs769.runner': '1'}
+        return create(self, *args, **kwargs)
+    ContainerCollection.create = labelled
 
 
 def main():
@@ -44,9 +55,16 @@ def main():
         if args.suite == 'swe_gym':
             import swe_gym  # registers the benchmark
             adapter = swe_gym.SWEGymAgenticAdapter
+        if args.suite == 'swe_smith':
+            import swe_smith  # registers the benchmark
+            adapter = swe_smith.SWESmithAgenticAdapter
+        if args.suite == 'swe_image':
+            import swe_image  # registers the benchmark
+            adapter = swe_image.SWEImageAgenticAdapter
         prefetch(suite, adapter)
         return
 
+    label_our_containers()
     from evalscope import TaskConfig, run_task
     from evalscope.benchmarks.swe_bench.swe_bench_agentic_adapter import _SWEBenchAgenticAdapterBase
     from evalscope.config import SandboxTaskConfig
@@ -54,6 +72,12 @@ def main():
     if args.suite == 'swe_gym':
         import swe_gym  # noqa: F401  registers the benchmark
         os.environ['SWE_GYM_IDS'] = args.instance
+    if args.suite == 'swe_smith':
+        import swe_smith  # noqa: F401  registers the benchmark
+        os.environ['SWE_SMITH_IDS'] = args.instance
+    if args.suite == 'swe_image':
+        import swe_image  # noqa: F401  registers the benchmark
+        os.environ['SWE_IMAGE_IDS'] = args.instance
     # Selects this one task. Loading only it also keeps EvalScope from checking every image.
     _SWEBenchAgenticAdapterBase.sample_filter = lambda self, sample: sample.metadata['instance_id'] == args.instance
 
@@ -71,6 +95,8 @@ def main():
         no_timestamp=True,
         ignore_errors=True,
         sandbox=SandboxTaskConfig(default_config=config['sandbox']),
+        # Training and screening may use a shorter step limit. Evaluation leaves EvalScope's 250.
+        agent_config={'mode': 'native', 'max_steps': config['agent_max_steps']} if config.get('agent_max_steps') else None,
     ))
 
     result = {'status': 'crashed', 'resolved': False, 'patch': '', 'steps': None, 'malformed_turns': None}

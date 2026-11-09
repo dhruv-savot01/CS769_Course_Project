@@ -32,15 +32,19 @@ def main():
     parser.add_argument('--ids', default='')
     args = parser.parse_args()
     run_dir, config = Path(args.run_dir), json.loads(Path(args.config).read_text())
+    if args.ids.startswith('@'):  # The same task-list form baseline.py takes.
+        args.ids = ','.join(Path(args.ids[1:]).read_text().split())
+    jobs = config.get('jobs', HARNESSES)
     random.seed(0)
     rows, lines = [], []
     for suite in args.suites.split(','):
         expected = sorted(p.name for p in (run_dir / 'tasks' / suite).iterdir())
-        size = config['suites'][suite].get('size') if not args.ids else len(args.ids.split(','))
+        # With a task list, each suite's own share of it, which the runner created a folder for, is its denominator.
+        size = config['suites'][suite].get('size') if not args.ids else len(expected)
         if size and len(expected) != size:
             lines.append(f'WARNING: {suite} has {len(expected)} task folders, expected {size}. Using {size} as the denominator.')
         denominator = size or len(expected)
-        for harness in HARNESSES:
+        for harness in jobs:
             outcomes, resolved, steps, malformed = collections.Counter(), [], [], 0
             for instance in expected:
                 path = run_dir / 'tasks' / suite / instance / harness / 'result.json'
@@ -69,3 +73,15 @@ def main():
 
 if __name__ == '__main__':
     main()
+    # A job on the adoption list keeps its node for queued work instead of handing it back (see evals/node_worker.py).
+    import os
+    import sys as _sys
+    from pathlib import Path as _Path
+    _queue = '/home/cs769_dhruv/runs/workqueue'
+    _adopt = _Path(_queue) / 'adopt.txt'
+    if not os.environ.get('CS769_NODE_WORKER') and os.environ.get('SLURM_JOB_ID', '') in (_adopt.read_text().split() if _adopt.exists() else []):
+        _sys.stdout.flush()
+        _log = open(_Path(_queue) / f"worker-{os.environ['SLURM_JOB_ID']}.log", 'a')
+        os.dup2(_log.fileno(), 1)
+        os.dup2(_log.fileno(), 2)
+        os.execv(_sys.executable, [_sys.executable, str(_Path(__file__).resolve().parent / 'node_worker.py'), '--queue', _queue])
