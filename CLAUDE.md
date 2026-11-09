@@ -6,9 +6,9 @@ Post-train **Qwen3.5-4B** with long-horizon agentic RL so it gets as close to st
 
 This is Project 2A (Coding Agents track). The brief names BharatGen's foundation models, but **Qwen3.5-4B is our final target model**. BharatGen is background only.
 
-**Deadline:** about 2026-11-15 (two weeks from 2026-11-01). Prefer the simplest approach that produces a defensible result by then.
+**Deadline:** about 2026-11-17 (Dhruv on 2026-11-07: "the deadline is in 10 days"). The aim is a publishable result. Prefer the simplest approach that produces a defensible result by then.
 
-**Status:** the base-model baseline is finished (`results/baseline.md`): 32.8% on Verified and 15.3% on Multilingual in EvalScope. RL training isn't built yet. Add commands and a code map here as they come to exist, and don't document anything that doesn't exist yet.
+**Status (2026-11-07):** the base-model baseline is finished (`results/baseline.md`): 32.8% on Verified and 15.3% on Multilingual in EvalScope. SFT v1 made the model worse on validation, and RL v2 is running. See `results/post_training_log.md` for every result so far. Add commands and a code map here as they come to exist, and don't document anything that doesn't exist yet.
 
 ## Commands
 
@@ -19,6 +19,25 @@ RUN_DIR=/path/to/run sbatch scripts/baseline.sbatch             # resume, or add
 TRAJECTORIES=/path/to/smoke/run sbatch scripts/load_test.sbatch # compare serving settings
 scripts/docker_hub_login.sh --check                             # Docker Hub account and pulls left
 ```
+
+```bash
+DATA=/path/to/data OUT=/path/to/out sbatch -w <node> scripts/train.sbatch          # SFT; a restart resumes from <out>/latest
+CONFIG=configs/validation.json SUITES=swe_gym IDS=@configs/tasks/swe_gym_selection_v1.txt RUN_DIR=/path MODEL_PATH=/path/to/checkpoint sbatch -w <node> scripts/baseline.sbatch  # score a checkpoint on validation
+IDS=/path/to/list OUT=/path/to/results.jsonl sbatch -w <node> scripts/check_tasks.sbatch  # real fix passes, empty patch fails
+```
+
+Nodes are scarce, so work runs through a queue on nodes we already hold (`evals/node_worker.py`):
+
+```bash
+# A work item is a JSON file in /home/cs769_dhruv/runs/workqueue/pending, run in name order:
+#   {"argv": [...], "env": {...}, "after": "<shell command>", "min_docker_gb": 100}
+MAX_NODES=6 scripts/holders.sh            # keep up to 6 holder jobs working the queue; idle holders give their node back after 20 minutes
+echo <job id> >> /home/cs769_dhruv/runs/workqueue/adopt.txt   # a running evaluation job hands its node to the queue when its own run ends
+ROOT=/home/cs769_dhruv/runs/rl-v2 scripts/score_kept.sh       # queue a validation score for each policy an RL run keeps
+python data/build_rl_pool.py --out /home/cs769_dhruv/runs/rl-v2/pool.txt   # RL pool from screening (solved 1-3 of 4)
+```
+
+RL v2 (`training/rl_loop.py`) runs as three queue items: a coordinator and optional rollout workers (`--worker`), each serving the policy on its own GPUs, plus a learner (`training/trainer.py --learner-dir`) on a node that needs no Docker disk. `--colocate-learner` instead trains on the coordinator between rollout rounds.
 
 `evals/baseline.py` is the scheduler, configured by `configs/baseline.json`. It writes `progress.txt` and `metrics.tsv` in the run directory, and `evals/summarize.py` turns results into scores over the full denominators.
 
@@ -198,19 +217,21 @@ Any reported number must be regenerable from the repo and a run manifest.
 Observed on 2026-11-01. Re-check before relying on them.
 
 - **Login node:** no usable GPU. Don't run training or inference here. Submit through Slurm.
-- **GPUs:** the `dev` partition has nodes with 8x H100, and it's shared. We have no fixed allocation, so check what's free and use it, and make scale a config value.
+- **GPUs:** the `dev` partition has nodes with 8x H100, and it's shared. **Our limit is 2 nodes (16 GPUs) at any one time, counting every job we have running (Dhruv, 2026-11-09; it was 1 node from 2026-11-08 because other people need the GPUs).** Earlier limits of 1, 3 and 6 nodes no longer apply. Free nodes don't change that, and going over needs Dhruv's approval first. Make scale a config value.
 - **Slurm's idle state doesn't mean the GPUs are free:** on 2026-11-02 most nodes listed as idle had all 8 GPUs held by processes outside any allocation, and `--exclusive` doesn't prevent this. Check `nvidia-smi` on a node and pin it with `sbatch -w`. `evals/baseline.py` and `evals/load_test.py` stop at startup if the GPUs are busy.
 - **Reservations can take a node mid-job:** a new reservation cancelled running jobs on 2026-11-02 (`CANCELLED by 0`). Check `scontrol show reservation` before pinning a node.
 - **Slurm allocates whole nodes:** a job requesting 1 GPU or 1 CPU still gets all 8 GPUs and 192 CPUs (seen on jobs 52127, 52142, and 52227). Partial nodes can't be combined, so a job should use every GPU it holds. Memory is the one exception: it's allocated as requested.
 - **Spreading across nodes:** Qwen3.5-4B uses one GPU per server, so inference can run as independent per-GPU replicas behind a load balancer (`lb_proxy.py` from earlier work). Docker images are per node, so sandboxes on each node need their own images.
 - **Storage:** `/fsx` is shared and nearly full (about 340 GB free of 43 TB on 2026-11-01). Check free space before large downloads, set retention for checkpoints and trajectories, and keep them out of git. Budget about 200 GB for this project, mostly checkpoints.
+- **`/fsx` can be too full for checkpoints even when `df` shows free space:** on 2026-11-04 every storage target had about 1-4 GB free with about 90 GB free overall, and real model weights failed with `No space left on device` in every layout tried. Test writes with random data, because zeros compress away and appear to succeed. Checkpoints go on `/home/cs769_dhruv` instead, a separate filesystem visible from compute nodes (512 TB, 470 TB free). `/home/<user>` is a link back to `/fsx`, so it doesn't help.
+- **Nodes without `/fsx`:** `ip-10-0-176-117` had no `/fsx` mount on 2026-11-04, and its jobs fail instantly with no log. Check for it before pinning a node.
 - **Containers:** Docker works on compute nodes for members of the `docker` group, including this account (checked on `ip-10-0-129-171`). Enroot is also installed.
 - **Docker image storage is per node, not on `/fsx`:** the root is `/opt/sagemaker/docker/data-root`, on a 500 GB volume shared with other users (279 GB free on the node checked). Some nodes keep Docker on the small root disk instead, so check before picking one.
 - **SWE-bench images don't all fit:** earlier runs measured about 2 GB per Multilingual image, or about 600 GB for the full set. Verified images are larger per image when compressed (about 1.3 GB vs 0.6 GB), so expect it not to fit either. Pull images in a sliding window, which needs about 150 GB free. EvalScope's docs say about 130 GB for Verified, but don't rely on that.
 - **Docker Hub limit:** logged in as `dhruvsavot`, pulls are limited to 200 per hour per account (measured 2026-11-02; anonymous is 100 per hour per IP). The login lives in the shared home directory, so it works on compute nodes. Check with `scripts/docker_hub_login.sh --check`.
 - **NEVER stop someone else's processes.** This has no exceptions. It covers their containers and any other processes, on any node, even when they hold GPUs or disk we want.
 - **Creating our own data doesn't need permission. Deleting someone else's data does.**
-- **Always ask Dhruv before deleting anything from a node to free up space.** This includes our own leftovers. The one standing approval is the runner's automatic cleanup during a run: the images and containers it created for finished tasks, and build cache entries it added, by ID.
+- **Always ask Dhruv before deleting anything from a node that isn't provably ours.** Standing approval (2026-11-07): remove images and containers we can prove are ours, by our `cs769.runner` label, our own records of what we pulled, or a pull time inside one of our own jobs on that node, without asking each time. Anything else, including anything unlabelled whose origin is unclear, still needs asking first. The runner's automatic cleanup during a run is covered too.
 - **Docker is shared:** other people's containers run on this daemon. Never run broad cleanup such as `docker system prune`.
 
 ## Working conventions
@@ -225,6 +246,7 @@ Observed on 2026-11-01. Re-check before relying on them.
 
 ## Decisions
 
+- **2026-11-05:** the project's limit is 3 nodes at any one time, set by Dhruv. It replaces the earlier allowance of whatever is free. The 5 nodes running when this was set were allowed to finish, with no new ones added until we're under the limit.
 - **2026-11-01:** training and validation repos don't overlap with test repos.
 - **2026-11-02:** BIRD is dropped. The benchmarks are SWE-bench Verified and Multilingual only.
 - **2026-11-02:** the base-model baseline uses a 250-step limit in both harnesses, stock EvalScope without the old behaviour patches, and a 2-hour limit per job. Trained models must use the same limits.
@@ -233,7 +255,7 @@ Observed on 2026-11-01. Re-check before relying on them.
 - **2026-11-01:** success means the model's gain over base Qwen3.5-4B. Comparing against other models is dropped.
 - **2026-11-02:** from now on, tests run in EvalScope only. OpenHands' baseline stays on record, but it isn't part of later evaluation. This replaces the two-track plan below.
 - **2026-11-02:** benchmarks run in two tracks, EvalScope and OpenHands. Neither harness gets tuned, because that would pollute the results. This replaces the earlier plan to tune OpenCode.
-- **2026-11-01:** GPUs are allocated from whatever is free. Slurm hands out whole nodes, which rules out the original plan to combine partial nodes.
+- **2026-11-01:** Slurm hands out whole nodes, which rules out the original plan to combine partial nodes.
 - **2026-11-01:** training data must be public or synthetic.
 - **2026-11-01:** EvalScope is the primary harness, chosen to keep harness gains out of the results.
 - **2026-11-01:** datasets stay outside the repo in one umbrella folder, and are published to Hugging Face.
