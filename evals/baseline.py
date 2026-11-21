@@ -47,6 +47,15 @@ def busy_gpus(gpus, limit_mib=2000):
     return {int(i): int(m) for i, m in (line.split(', ') for line in used) if int(i) in gpus and int(m) > limit_mib}
 
 
+def vllm_cache_base():
+    """Where vLLM keeps its compile and autotune caches: the node's local NVMe volume when it has one. On /tmp they filled
+    a node's 97 GB root disk (2026-11-13: RL v7 couldn't start vLLM for update 6, 'No space left on device')."""
+    nvme = '/opt/dlami/nvme'
+    if os.path.isdir(nvme) and os.access(nvme, os.W_OK):
+        return f'{nvme}/cs769-{os.getuid()}/vllm-cache'
+    return f'/tmp/cs769-vllm-cache-{os.getuid()}'
+
+
 def base_image(suite, instance_id):
     if suite == 'swe_smith':
         return f'cs769-smith/{instance_id.lower()}:v1'  # Built by evals/smith_prepare.sh.
@@ -172,7 +181,9 @@ class Server:
                      '--gpu-memory-utilization', str(share), *self.serving['args']],
                     # One compile cache per replica: replicas compiling into one shared cache at once have failed
                     # with inductor errors (RL v2 update 12). start_new_session lets stop() reach vLLM's engine processes.
-                    env={**env, 'CUDA_VISIBLE_DEVICES': str(gpu), 'VLLM_CACHE_ROOT': f'/tmp/cs769-vllm-cache-{os.getuid()}/gpu{gpu}-{replica}'},
+                    env={**env, 'CUDA_VISIBLE_DEVICES': str(gpu), 'VLLM_CACHE_ROOT': f'{vllm_cache_base()}/gpu{gpu}-{replica}',
+                         # On a fresh node vLLM JIT-compiles FlashInfer's linear-attention kernel, which runs ninja from its own env.
+                         'PATH': f"{Path(self.serving['vllm']).parent}:{env.get('PATH', os.environ.get('PATH', ''))}"},
                     stdout=log, stderr=log, start_new_session=True))
                 self.ports.append(port)
                 port += 1
@@ -323,7 +334,7 @@ class Runner:
                     'folder': folder, 'image': base_image(suite, row['instance_id']),
                     'smith': (row['repo'], row['image_name']) if suite == 'swe_smith' else None,
                     'prepare': [str(REPO / 'evals/prepare_image.sh'), base_image(suite, row['instance_id']), row['image_name'],
-                                row['workdir'], row['base_commit']] if suite == 'swe_image' else None,
+                                row['workdir'], row['base_commit'], *([row['hide_paths']] if row.get('hide_paths') else [])] if suite == 'swe_image' else None,
                     'jobs': jobs,
                     'tries': {h: 0 for h in HARNESSES},
                     'cleaned': False, 'pull_rounds': 0,

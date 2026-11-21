@@ -1,0 +1,131 @@
+{
+  "model": {
+    "name": "qwen3.5-4b",
+    "path": "/fsx/dhruv.savot/CS769_Models/Qwen3.5-4B",
+    "revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
+  },
+  "sampling": {
+    "temperature": 1.0,
+    "top_p": 1.0,
+    "top_k": 0,
+    "presence_penalty": 0.0
+  },
+  "request_timeout_s": 1800,
+  "max_steps": 250,
+  "serving": {
+    "vllm": "/fsx/dhruv.savot/envs/vllm/bin/vllm",
+    "python": "/fsx/dhruv.savot/envs/vllm/bin/python",
+    "gpus": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "replicas_per_gpu": 1,
+    "proxy_port": 18100,
+    "backend_port_base": 18110,
+    "args": [
+      "--max-model-len",
+      "262144",
+      "--language-model-only",
+      "--enable-auto-tool-choice",
+      "--tool-call-parser",
+      "qwen3_coder",
+      "--reasoning-parser",
+      "qwen3",
+      "--override-generation-config",
+      "{\"max_new_tokens\":32768}"
+    ]
+  },
+  "scheduler": {
+    "slots_start": 96,
+    "slots_min": 32,
+    "slots_max": 128,
+    "openhands_start_interval_s": 40,
+    "slots_step": 8,
+    "grade_workers": 32,
+    "pull_workers": 8,
+    "max_pull_rounds": 3,
+    "ready_images_ahead": 8,
+    "min_free_docker_gb": 30,
+    "stop_free_docker_gb": 10,
+    "task_disk_growth_gb": 8,
+    "max_build_cache_gb": 80,
+    "preflight_free_docker_gb": 60,
+    "job_timeout_s": 7200,
+    "stall_stop_minutes": 60,
+    "max_infra_tries": 3,
+    "early_stop_after": 64,
+    "early_stop_infra_fraction": 0.5,
+    "queue_high_per_replica": 4,
+    "queue_low_per_replica": 1,
+    "kv_high": 0.9,
+    "cpu_high": 0.7,
+    "mem_high": 0.85,
+    "command_timeout_s": 1800,
+    "scrub_git_future": true,
+    "keep_images": true,
+    "scrub_record_dir": "/home/cs769_dhruv/runs/rl-v2",
+    "skip_prefetch": true
+  },
+  "sandbox": {
+    "memory_limit": "16g",
+    "cpu_limit": 4.0
+  },
+  "openhands": {
+    "repo": "/fsx/dhruv.savot/CS769_Harnesses/openhands-benchmarks",
+    "commit": "542cb71c860c11d6a70238a1dd4b4ac7a3e0d4d2",
+    "sdk_commit": "43376f1868ffd702746080714a59c16d3f69ec12",
+    "extensions_ref": "21c88f56f02c7ebd4c3cac6ad3b7895290637348",
+    "datasets_cache": "/fsx/dhruv.savot/.cache/huggingface/datasets-openhands",
+    "n_critic_runs": 1,
+    "max_retries": 1
+  },
+  "suites": {
+    "swe_gym": {
+      "dataset": "SWE-Gym/SWE-Gym",
+      "split": "train",
+      "evalscope": "swe_gym_agentic",
+      "openhands": "swebench-infer"
+    },
+    "swe_smith": {
+      "dataset": "/fsx/dhruv.savot/CS769_Datasets/train/swe_smith_rl_v1",
+      "split": "train",
+      "evalscope": "swe_smith_agentic",
+      "openhands": "none"
+    },
+    "swe_image": {
+      "dataset": "/fsx/dhruv.savot/CS769_Datasets/train/image_rl_v2",
+      "split": "train",
+      "evalscope": "swe_image_agentic",
+      "openhands": "none"
+    }
+  },
+  "jobs": [
+    "evalscope.0",
+    "evalscope.1",
+    "evalscope.2",
+    "evalscope.3",
+    "evalscope.4",
+    "evalscope.5",
+    "evalscope.6",
+    "evalscope.7"
+  ],
+  "agent_max_steps": 250,
+  "_comment": "RL v5 (2026-11-12), from base. Changes from v4, after v4 collapsed into looping: (1) every run is trained, including runs that hit the step limit, which count as failures as in evaluation (v4 left them out, so looping was free); (2) the step limit is evaluation's 250 for every task, so the limit itself doesn't reward submitting early (v2's problem at 100); (3) LR 1e-6 as in the published Qwen3.5-4B runs (v4 2e-6); (4) a 48k-token training window (v4 40k; 56k fits on one H100 by training/mem_test.py, 48k leaves margin); (5) the pool adds R2E-Gym tasks the base model solved once in two screening rollouts (configs/screen_r2e_v1.json), with the swe_image suite reading image_rl_v2 (SWE-rebench-V2 plus R2E-Gym); (6) full-precision learner state copied to /home after every update. Rollouts: temperature 1.0, no top-p or top-k, 16 tasks x 8. Evaluation keeps 0.6/0.95/20 and 250 steps. On-policy distillation (from the update after 2026-11-12 ~15:30 UTC): Qwen3.6-27B scores each update's examples on the second node (training/teacher_score.py); each trained token's weight is its outcome advantage plus 0.5 x clip(teacher log-prob - student log-prob, +-3), and groups with one reward for every rollout are kept for the teacher term.",
+  "reward": "binary",
+  "lr": 1e-06,
+  "mask_limits": false,
+  "mirror_every": 1,
+  "opd": {
+    "teacher": "/home/cs769_dhruv/models/Qwen3.6-27B",
+    "teacher_revision": "8f33b98937c6031bb49e713dee3e8e185aafd26f",
+    "coef": 0.5,
+    "clip": 3.0,
+    "wait_s": 900
+  }
+}

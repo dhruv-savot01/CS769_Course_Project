@@ -70,13 +70,17 @@ class SWEImageAgenticAdapter(_SWEBenchAgenticAdapterBase):
         return Sample(input=record['problem_statement'], metadata={
             'problem_statement': record['problem_statement'], 'instance_id': record['instance_id'], 'repo': record['repo'],
             'patch': record['patch'], 'image_name': record['image_name'], 'language': record.get('language'),
-            **{k: record.get(k) for k in ('source', 'base_commit', 'test_patch', 'workdir', 'test_cmd', 'log_parser', 'eval_script')},
+            **{k: record.get(k) for k in ('source', 'base_commit', 'test_patch', 'workdir', 'test_cmd', 'log_parser', 'eval_script', 'expected_output_json',
+                                        'msb_row', 'before_repo_set_cmd', 'selected_test_files_to_run')},
             'FAIL_TO_PASS': self._parse_test_list(record['FAIL_TO_PASS']),
             'PASS_TO_PASS': self._parse_test_list(record['PASS_TO_PASS']),
         })
 
     def sample_filter(self, sample: Sample) -> bool:
-        check_not_excluded(sample.metadata['repo'])
+        # The exclusion check keeps SWE-bench test repos out of training and validation. A held-out benchmark run
+        # (SWE-Bench ProMax, which shares 5 repos with the SWE-bench test suites) only evaluates, so it skips it.
+        if sample.metadata.get('source') != 'promax':
+            check_not_excluded(sample.metadata['repo'])
         wanted = os.environ.get('SWE_IMAGE_IDS')
         return not wanted or sample.metadata['instance_id'] in wanted.split(',')
 

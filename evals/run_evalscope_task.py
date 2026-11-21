@@ -29,6 +29,28 @@ def prefetch(suite, adapter):
     print('DATASET', json.dumps({'tasks': len(pairs), 'digest': hashlib.sha256('\n'.join(pairs).encode()).hexdigest()}))
 
 
+def tolerate_vanishing_images():
+    """List Docker images without crashing when one is deleted between listing and inspecting (2026-11-17).
+
+    EvalScope's SWE-bench image check calls docker-py's images.list(), which lists IDs and then inspects each. With
+    Docker 29's containerd image store (ip-10-0-229-50), an image our sliding window removes for a finished task can
+    vanish in between, and the job crashed with ImageNotFound before the agent started (24 of 40 jobs in test run #2).
+    Same listing, minus the vanished image. Nothing the agent sees or the grader does changes.
+    """
+    from docker.errors import ImageNotFound
+    from docker.models.images import ImageCollection
+
+    def listed(self, name=None, all=False, filters=None):
+        out = []
+        for r in self.client.api.images(name=name, all=all, filters=filters):
+            try:
+                out.append(self.get(r['Id']))
+            except ImageNotFound:
+                pass
+        return out
+    ImageCollection.list = listed
+
+
 def label_our_containers():
     """Mark every container this job creates, so cleanup can tell ours from other people's. The agent never sees labels."""
     from docker.models.containers import ContainerCollection
@@ -65,6 +87,7 @@ def main():
         return
 
     label_our_containers()
+    tolerate_vanishing_images()
     from evalscope import TaskConfig, run_task
     from evalscope.benchmarks.swe_bench.swe_bench_agentic_adapter import _SWEBenchAgenticAdapterBase
     from evalscope.config import SandboxTaskConfig
@@ -96,7 +119,9 @@ def main():
         ignore_errors=True,
         sandbox=SandboxTaskConfig(default_config=config['sandbox']),
         # Training and screening may use a shorter step limit. Evaluation leaves EvalScope's 250.
-        agent_config={'mode': 'native', 'max_steps': config['agent_max_steps']} if config.get('agent_max_steps') else None,
+        # RL v3 gives each task its own limit ("agent_max_steps_by_task"), raised when a task gives no reward signal.
+        agent_config={'mode': 'native', 'max_steps': steps} if (steps := (config.get('agent_max_steps_by_task') or {}).get(args.instance)
+                                                                  or config.get('agent_max_steps')) else None,
     ))
 
     result = {'status': 'crashed', 'resolved': False, 'patch': '', 'steps': None, 'malformed_turns': None}

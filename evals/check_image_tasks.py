@@ -26,10 +26,10 @@ def grade(row, flag):
 
 
 def check_inner(row):
-    out = {'instance_id': row['instance_id'], 'language': row['language'], 'source': row['source']}
+    out = {'instance_id': row['instance_id'], 'language': row.get('language'), 'source': row['source']}
     tag = f"cs769-task/{row['instance_id'].lower()}:v1"
-    built = subprocess.run(['bash', str(HERE / 'prepare_image.sh'), tag, row['image_name'], row['workdir'], row['base_commit']],
-                           capture_output=True, text=True)
+    built = subprocess.run(['bash', str(HERE / 'prepare_image.sh'), tag, row['image_name'], row['workdir'], row['base_commit'],
+                            *([row['hide_paths']] if row.get('hide_paths') else [])], capture_output=True, text=True)
     out['image_ok'] = built.returncode == 0
     if not out['image_ok']:
         return {**out, 'error': built.stderr[-600:]}
@@ -63,8 +63,11 @@ p = argparse.ArgumentParser()
 p.add_argument('--dataset', required=True)
 p.add_argument('--out', required=True)
 p.add_argument('--workers', type=int, default=8)
+p.add_argument('--ids', default='', help='comma-separated instance ids to check (default: all)')
 a = p.parse_args()
 rows = [json.loads(l) for l in open(Path(a.dataset) / 'train.jsonl')]
+if a.ids:
+    rows = [r for r in rows if r['instance_id'] in a.ids.split(',')]
 done = {json.loads(l)['instance_id'] for l in open(a.out)} if Path(a.out).exists() else set()
 with ThreadPoolExecutor(a.workers) as pool, open(a.out, 'a') as f:
     for r in pool.map(check, [r for r in rows if r['instance_id'] not in done]):

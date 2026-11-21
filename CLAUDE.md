@@ -6,7 +6,7 @@ Post-train **Qwen3.5-4B** with long-horizon agentic RL so it gets as close to st
 
 This is Project 2A (Coding Agents track). The brief names BharatGen's foundation models, but **Qwen3.5-4B is our final target model**. BharatGen is background only.
 
-**Deadline:** about 2026-11-17 (Dhruv on 2026-11-07: "the deadline is in 10 days"). The aim is a publishable result. Prefer the simplest approach that produces a defensible result by then.
+**Deadline:** everything finished by 2026-11-22 (Dhruv on 2026-11-16; earlier 2026-11-21, set 2026-11-11). Keep about 2 days of it for the final test-suite runs. The aim is a publishable result. Prefer the simplest approach that produces a defensible result by then.
 
 **Status (2026-11-07):** the base-model baseline is finished (`results/baseline.md`): 32.8% on Verified and 15.3% on Multilingual in EvalScope. SFT v1 made the model worse on validation, and RL v2 is running. See `results/post_training_log.md` for every result so far. Add commands and a code map here as they come to exist, and don't document anything that doesn't exist yet.
 
@@ -33,7 +33,9 @@ Nodes are scarce, so work runs through a queue on nodes we already hold (`evals/
 #   {"argv": [...], "env": {...}, "after": "<shell command>", "min_docker_gb": 100}
 MAX_NODES=6 scripts/holders.sh            # keep up to 6 holder jobs working the queue; idle holders give their node back after 20 minutes
 echo <job id> >> /home/cs769_dhruv/runs/workqueue/adopt.txt   # a running evaluation job hands its node to the queue when its own run ends
-ROOT=/home/cs769_dhruv/runs/rl-v2 scripts/score_kept.sh       # queue a validation score for each policy an RL run keeps
+ROOT=/home/cs769_dhruv/runs/rl-v4 scripts/score_kept.sh       # queue 50-task Python and non-Python validation for each policy an RL run keeps
+scripts/queue_val50.sh <name> <policy dir>                    # the same for one checkpoint
+python data/build_rft.py --out /home/cs769_dhruv/runs/rft-v1/data   # the base model's own resolved runs, filtered, for rejection-sampling SFT
 python data/build_rl_pool.py --out /home/cs769_dhruv/runs/rl-v2/pool.txt   # RL pool from screening (solved 1-3 of 4)
 ```
 
@@ -217,7 +219,7 @@ Any reported number must be regenerable from the repo and a run manifest.
 Observed on 2026-11-01. Re-check before relying on them.
 
 - **Login node:** no usable GPU. Don't run training or inference here. Submit through Slurm.
-- **GPUs:** the `dev` partition has nodes with 8x H100, and it's shared. **Our limit is 2 nodes (16 GPUs) at any one time, counting every job we have running (Dhruv, 2026-11-09; it was 1 node from 2026-11-08 because other people need the GPUs).** Earlier limits of 1, 3 and 6 nodes no longer apply. Free nodes don't change that, and going over needs Dhruv's approval first. Make scale a config value.
+- **GPUs:** the `dev` partition has nodes with 8x H100, and it's shared. **Our limit is 1 node (8 GPUs) at any one time, counting every job we have running (Dhruv, 2026-11-15, after root cancelled our extra nodes three times for another user's job; it was 3 from 2026-11-14, 2 from 2026-11-09).** Earlier limits of 1, 3 and 6 nodes no longer apply. Free nodes don't change that, and going over needs Dhruv's approval first. Make scale a config value.
 - **Slurm's idle state doesn't mean the GPUs are free:** on 2026-11-02 most nodes listed as idle had all 8 GPUs held by processes outside any allocation, and `--exclusive` doesn't prevent this. Check `nvidia-smi` on a node and pin it with `sbatch -w`. `evals/baseline.py` and `evals/load_test.py` stop at startup if the GPUs are busy.
 - **Reservations can take a node mid-job:** a new reservation cancelled running jobs on 2026-11-02 (`CANCELLED by 0`). Check `scontrol show reservation` before pinning a node.
 - **Slurm allocates whole nodes:** a job requesting 1 GPU or 1 CPU still gets all 8 GPUs and 192 CPUs (seen on jobs 52127, 52142, and 52227). Partial nodes can't be combined, so a job should use every GPU it holds. Memory is the one exception: it's allocated as requested.

@@ -28,15 +28,30 @@ def adopted(queue):
     return os.environ.get('SLURM_JOB_ID', '') in (path.read_text().split() if path.exists() else [])
 
 
-def claim(queue, me):
+def job_end():
+    """When Slurm will end this job (a node lent for a few hours has a time limit), as epoch seconds; None if unknown."""
+    try:
+        end = subprocess.run(['squeue', '-h', '-j', os.environ['SLURM_JOB_ID'], '-o', '%e'], capture_output=True, text=True, timeout=60).stdout.strip()
+        return time.mktime(time.strptime(end, '%Y-%m-%dT%H:%M:%S'))
+    except (KeyError, ValueError, OSError, subprocess.SubprocessError):
+        return None
+
+
+def claim(queue, me, end=None):
     """Move the first pending item this node can run to running/. Renaming is atomic, so two nodes never take the same
-    item. An item can ask for a minimum of free Docker disk ("min_docker_gb")."""
+    item. An item can ask for a minimum of free Docker disk ("min_docker_gb"). With a job end time, an item isn't started
+    unless its "expected_minutes" (default 150) fit before it, so a time limit never cuts a run in half."""
     free = None
     for item in sorted((queue / 'pending').glob('*.json')):
         try:
-            need = json.loads(item.read_text()).get('min_docker_gb', 0)
+            spec = json.loads(item.read_text())
         except (OSError, ValueError):
             continue
+        if spec.get('nodes') and os.uname().nodename not in spec['nodes']:
+            continue  # Pinned to nodes that already hold its images.
+        if end and time.time() + 60 * spec.get('expected_minutes', 150) > end:
+            continue
+        need = spec.get('min_docker_gb', 0)
         if need:
             free = docker_free_gb() if free is None else free
             if free < need:
@@ -53,18 +68,19 @@ def claim(queue, me):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--queue', default=DEFAULT_QUEUE)
-    p.add_argument('--idle-minutes', type=int, default=20)
+    p.add_argument('--idle-minutes', type=int, default=10 ** 7, help='give the node back after this long with nothing to run (default: never; Dhruv 2026-11-12: keep our 2 nodes)')
     a = p.parse_args()
     queue = Path(a.queue)
     for d in ('pending', 'running', 'done', 'logs'):
         (queue / d).mkdir(parents=True, exist_ok=True)
     me = f"{os.uname().nodename}.{os.environ.get('SLURM_JOB_ID', 'none')}"
     idle_since = time.time()
-    print(f'{time.strftime("%T")} node worker on {me}', flush=True)
+    end = job_end()
+    print(f'{time.strftime("%T")} node worker on {me}' + (f', job ends {time.strftime("%F %T", time.localtime(end))}' if end else ''), flush=True)
     while time.time() - idle_since < a.idle_minutes * 60:
         if (queue / 'STOP').exists():
             break
-        item = claim(queue, me)
+        item = claim(queue, me, end)
         if item is None:
             time.sleep(30)
             continue
@@ -77,9 +93,13 @@ def main():
             busy = busy_gpus(list(range(8)))
         if busy and spec.get('needs_gpus', True):
             # Someone else's processes took this node's GPUs. Put the item back for another node and stop here.
+            # Put the item back for another node, but keep this node (Dhruv 2026-11-12: never let our nodes go; on
+            # 2026-11-14 another user's container took all of ip-10-0-215-33's GPUs for hours). Items that need no
+            # GPUs still run here.
             item.rename(queue / 'pending' / (item.name.split('.', 1)[0] + '.json'))
-            print(f'{time.strftime("%T")} GPUs in use by someone else {busy}; giving the node back', flush=True)
-            break
+            print(f'{time.strftime("%T")} GPUs in use by someone else {busy}; item put back, keeping the node', flush=True)
+            time.sleep(300)
+            continue
         log = queue / 'logs' / f'{item.stem}.log'
         print(f'{time.strftime("%T")} running {item.name}', flush=True)
         started = time.time()

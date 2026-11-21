@@ -1,0 +1,167 @@
+{
+  "model": {
+    "name": "qwen3.5-4b",
+    "path": "/fsx/dhruv.savot/CS769_Models/Qwen3.5-4B",
+    "revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
+  },
+  "sampling": {
+    "temperature": 0.6,
+    "top_p": 0.95,
+    "top_k": 20,
+    "presence_penalty": 0.0
+  },
+  "request_timeout_s": 1800,
+  "max_steps": 250,
+  "serving": {
+    "vllm": "/fsx/dhruv.savot/envs/vllm/bin/vllm",
+    "python": "/fsx/dhruv.savot/envs/vllm/bin/python",
+    "gpus": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "replicas_per_gpu": 1,
+    "proxy_port": 18100,
+    "backend_port_base": 18110,
+    "args": [
+      "--max-model-len",
+      "262144",
+      "--language-model-only",
+      "--enable-auto-tool-choice",
+      "--tool-call-parser",
+      "qwen3_coder",
+      "--reasoning-parser",
+      "qwen3",
+      "--override-generation-config",
+      "{\"max_new_tokens\":32768}"
+    ],
+    "gpus_by_node": {
+      "ip-10-0-136-253": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "ip-10-0-130-183": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    }
+  },
+  "scheduler": {
+    "slots_start": 96,
+    "slots_min": 32,
+    "slots_max": 128,
+    "openhands_start_interval_s": 40,
+    "slots_step": 8,
+    "grade_workers": 32,
+    "pull_workers": 8,
+    "max_pull_rounds": 3,
+    "ready_images_ahead": 8,
+    "min_free_docker_gb": 30,
+    "stop_free_docker_gb": 10,
+    "task_disk_growth_gb": 8,
+    "max_build_cache_gb": 80,
+    "preflight_free_docker_gb": 60,
+    "job_timeout_s": 3600,
+    "stall_stop_minutes": 60,
+    "max_infra_tries": 1,
+    "early_stop_after": 64,
+    "early_stop_infra_fraction": 0.5,
+    "queue_high_per_replica": 4,
+    "queue_low_per_replica": 1,
+    "kv_high": 0.9,
+    "cpu_high": 0.7,
+    "mem_high": 0.85,
+    "command_timeout_s": 1800,
+    "scrub_git_future": true,
+    "keep_images": true,
+    "scrub_record_dir": "/home/cs769_dhruv/runs/rl-v2",
+    "skip_prefetch": true
+  },
+  "sandbox": {
+    "memory_limit": "16g",
+    "cpu_limit": 4.0
+  },
+  "openhands": {
+    "repo": "/fsx/dhruv.savot/CS769_Harnesses/openhands-benchmarks",
+    "commit": "542cb71c860c11d6a70238a1dd4b4ac7a3e0d4d2",
+    "sdk_commit": "43376f1868ffd702746080714a59c16d3f69ec12",
+    "extensions_ref": "21c88f56f02c7ebd4c3cac6ad3b7895290637348",
+    "datasets_cache": "/fsx/dhruv.savot/.cache/huggingface/datasets-openhands",
+    "n_critic_runs": 1,
+    "max_retries": 1
+  },
+  "suites": {
+    "swe_gym": {
+      "dataset": "SWE-Gym/SWE-Gym",
+      "split": "train",
+      "evalscope": "swe_gym_agentic",
+      "openhands": "swebench-infer"
+    },
+    "swe_smith": {
+      "dataset": "/fsx/dhruv.savot/CS769_Datasets/train/swe_smith_rl_v1",
+      "split": "train",
+      "evalscope": "swe_smith_agentic",
+      "openhands": "none"
+    },
+    "swe_image": {
+      "dataset": "/fsx/dhruv.savot/CS769_Datasets/train/image_rl_v2",
+      "split": "train",
+      "evalscope": "swe_image_agentic",
+      "openhands": "none"
+    }
+  },
+  "jobs": [
+    "evalscope.0",
+    "evalscope.1",
+    "evalscope.2",
+    "evalscope.3",
+    "evalscope.4",
+    "evalscope.5",
+    "evalscope.6",
+    "evalscope.7"
+  ],
+  "agent_max_steps": 250,
+  "_comment": "RL v7 (2026-11-13), from base: RL v6 (rollouts sampled like evaluation, 0.6/0.95/20; every run trained; a step-limit hit counts as a failure; 250 steps; LR 1e-6; 48k-token window; pool rl-v5/pool.txt) plus, from a research check of published recipes and our validation runs: (1) a training-only loop gate after Arctic-SWE: a rollout with 4 identical commands in a row gets reward 0, is cut after the 4th, and its tokens from the 2nd on get 1.0 less weight; on validation runs this rule catches 77-86% of step-limit runs and fires on 0-1 resolved runs (0 of 37 for base); (2) the teacher term (Qwen3.6-27B) halved to 0.25 and applied to unresolved runs only, never inside a loop, since v5's teacher term coincided with faster looping and a loop is predictable from its context; (3) more R2E tasks resident (--max-image-tasks-per-node 90, from 70). From update 3 (2026-11-13), rollouts run on two nodes: all 8 GPUs of ip-10-0-215-33 (which also trains) and GPUs 0-5 of ip-10-0-252-170, whose GPUs 6-7 serve the teacher (serving.gpus_by_node). Rollout runs are capped at 1 h (job_timeout_s 3600, from update 4), down from evaluation's 2 h: one straggler held update 3 at 127 of 128 rollouts for over 20 min while the node's other GPUs sat idle. No crash retries for rollouts (max_infra_tries 1): a run cut at the 1 h cap leaves no result, counts as a crash, and would otherwise rerun from scratch up to 3 times; crashed rollouts are left out of their group.",
+  "reward": "binary",
+  "lr": 1e-06,
+  "mask_limits": false,
+  "mirror_every": 1,
+  "opd": {
+    "teacher": "/home/cs769_dhruv/models/Qwen3.6-27B",
+    "teacher_revision": "8f33b98937c6031bb49e713dee3e8e185aafd26f",
+    "coef": 0.25,
+    "clip": 3.0,
+    "wait_s": 900,
+    "failed_only": true,
+    "yield_gpus": [
+      6,
+      7
+    ],
+    "yield_wait_s": 900
+  },
+  "loop_gate": {
+    "consecutive": 4,
+    "penalty": 1.0
+  },
+  "_note_nodeB": "2026-11-14: rl_v7 on ip-10-0-252-170 alone (another user took all GPUs of ip-10-0-215-33). Same recipe; the teacher on GPUs 6-7 yields them for each training step.",
+  "scheduler_by_node": {
+    "ip-10-0-136-253": {
+      "keep_images": false,
+      "preflight_free_docker_gb": 35,
+      "min_free_docker_gb": 20
+    }
+  }
+}

@@ -24,7 +24,6 @@ from repo_filter import RepoFilter
 
 SYSTEM = 'You are a helpful assistant that can interact with a computer shell to solve programming tasks.'
 PRE = INSTANCE_TEMPLATE.split('{problem_statement}')[0]
-TEACHERS = {'Qwen3.8-27B'}
 TOOLS = [{'type': 'function', 'function': BASH_TOOL_INFO.model_dump(exclude_none=True)}]
 # Reading the repo's future is how agents have cheated on these tasks. Ordinary git log and blame on the
 # checked-out history can't reach the fix, so they stay, since they're also normal debugging behavior.
@@ -35,6 +34,8 @@ TEST_PATH = re.compile(r'(^|[\s/])(tests?|__tests__|spec|testing)(/|\b)|_test\.|
 
 def envelope(raw):
     """Turn a trace's JSON tool result into EvalScope's text form. See format_exec_observation."""
+    if isinstance(raw, str) and raw.startswith('<returncode>') and '</returncode>\n<' in raw:
+        return raw  # The Flash-Next traces store the text form already (2026-11-17).
     d = json.loads(raw)
     rc = d['returncode']
     if 'output_head' in d:
@@ -80,7 +81,10 @@ def convert(messages):
                 calls.append({'type': 'function', 'function': {'name': 'bash', 'arguments': args}})
             out.append({'role': 'assistant', 'content': m.get('content') or '', 'reasoning_content': m['reasoning_content'], 'tool_calls': calls})
         elif m['role'] == 'tool':
-            text = envelope(m['content'])
+            try:
+                text = envelope(m['content'])
+            except (ValueError, KeyError, TypeError):
+                return 'tool result not JSON'  # Rare in the Flash-Next traces (2026-11-17).
             if text is None:
                 return 'tool exception'
             out.append({'role': 'tool', 'content': text})
@@ -128,12 +132,15 @@ def tokenize(job):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('--source', required=True)
+    p.add_argument('--source', required=True, nargs='+', help='one or more trace folders')
+    p.add_argument('--teachers', default='Qwen3.8-27B', help='comma-separated teacher model names to keep')
+    p.add_argument('--languages', default='', help='comma-separated languages to keep (empty: all)')
     p.add_argument('--out', required=True)
     p.add_argument('--model', required=True)
     p.add_argument('--include-unresolved', action='store_true')
     p.add_argument('--target', type=int, default=6000)
     p.add_argument('--python-share', type=float, default=0.5)
+    p.add_argument('--min-per-language', type=int, default=0, help='each non-Python language keeps at least this many, or all it has')
     p.add_argument('--per-task', type=int, default=2)
     p.add_argument('--per-repo', type=int, default=60)
     p.add_argument('--max-tokens', type=int, default=64000)
@@ -142,21 +149,25 @@ def main():
     a = p.parse_args()
 
     blocked = RepoFilter('exclusions.json', 'validation_repos.json')
-    files = sorted(glob.glob(f'{a.source}/**/*.parquet', recursive=True))
+    files = sorted(f for src in a.source for f in glob.glob(f'{src}/**/*.parquet', recursive=True))
+    teachers = set(a.teachers.split(','))
+    languages = set(a.languages.split(',')) if a.languages else None
     drops, candidates = collections.Counter(), collections.defaultdict(list)
     # First pass without the conversations, because all of them don't fit in memory on a login node.
     for f in files:
         for batch in pq.ParquetFile(f).iter_batches(batch_size=5000, columns=['trajectory_id', 'instance_id', 'repo', 'language', 'resolved', 'metadata']):
             for r in batch.to_pylist():
                 meta = r['metadata'] if isinstance(r['metadata'], dict) else json.loads(r['metadata'])
-                if (meta.get('teacher_model') or {}).get('name') not in TEACHERS:
+                if (meta.get('teacher_model') or {}).get('name') not in teachers:
                     drops['teacher'] += 1
+                elif languages is not None and r['language'] not in languages:
+                    drops['language'] += 1
                 elif blocked.blocked(r['repo']):
                     drops['blocked repo'] += 1
-                elif not r['resolved'] and not a.include_unresolved:
+                elif r['resolved'] not in (1, True) and not a.include_unresolved:  # -1 means the outcome is unknown, and -1 is truthy
                     drops['unresolved'] += 1
                 else:
-                    candidates[r['language']].append((r['trajectory_id'], r['instance_id'], r['repo'], bool(r['resolved'])))
+                    candidates[r['language']].append((r['trajectory_id'], r['instance_id'], r['repo'], r['resolved'] in (1, True)))
     print('candidates', {k: len(v) for k, v in candidates.items()}, flush=True)
 
     # C and C++ are scarce, so they keep everything. Python gets its share, and the rest share what's left in proportion.
@@ -164,8 +175,20 @@ def main():
     scarce, others = {'c', 'cpp'}, [k for k in candidates if k not in ('python', 'c', 'cpp')]
     quota = {'python': int(a.target * a.python_share)}
     left = a.target - quota['python'] - sum(len(candidates[k]) for k in scarce if k in candidates)
-    weight = sum(len(candidates[k]) for k in others) or 1
-    quota.update({k: int(left * len(candidates[k]) / weight) for k in others})
+    # A language whose proportional share is under --min-per-language gets the floor (or all it has), and the
+    # remaining languages share what is left in proportion.
+    fixed = {}
+    while True:
+        rest = [k for k in others if k not in fixed]
+        weight = sum(len(candidates[k]) for k in rest) or 1
+        share = {k: int((left - sum(fixed.values())) * len(candidates[k]) / weight) for k in rest}
+        low = {k: min(a.min_per_language, len(candidates[k])) for k in rest if share[k] < min(a.min_per_language, len(candidates[k]))}
+        if not low:
+            break
+        fixed.update(low)
+    quota.update(fixed)
+    quota.update(share)
+    print('quota', quota, flush=True)
     # Pick about twice the quota, since the conversion below drops some. With unresolved traces allowed they keep their natural share.
     wanted = {}
     for lang, pool in candidates.items():
@@ -192,7 +215,7 @@ def main():
                     drops[converted] += 1
                 else:
                     pools[r['language']].append({'order': wanted[r['trajectory_id']], 'trajectory_id': r['trajectory_id'], 'instance_id': r['instance_id'],
-                                                 'repo': r['repo'], 'language': r['language'], 'resolved': bool(r['resolved']), 'messages': converted})
+                                                 'repo': r['repo'], 'language': r['language'], 'resolved': r['resolved'] in (1, True), 'messages': converted})
     print('converted', {k: len(v) for k, v in pools.items()}, flush=True)
     print('dropped', dict(drops), flush=True)
     chosen = []
@@ -217,7 +240,7 @@ def main():
         shard.close()
     lengths.sort()
     manifest = {
-        'source': 'nvidia/Open-SWE-Traces@4fa4c2a data/minisweagent/qwen38_27b', 'license': 'CC BY 4.0', 'args': vars(a),
+        'source': f'nvidia/Open-SWE-Traces@4fa4c2a {a.source} teachers {sorted(teachers)}', 'license': 'CC BY 4.0', 'args': vars(a),
         'dropped': dict(drops), 'too_long': too_long, 'examples': len(kept),
         'tokens_total': sum(lengths), 'tokens_median': lengths[len(lengths) // 2] if lengths else 0, 'tokens_max': lengths[-1] if lengths else 0,
         'by_language': collections.Counter(r['language'] for r in kept), 'repos': len({r['repo'] for r in kept}),
