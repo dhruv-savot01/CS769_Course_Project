@@ -43,16 +43,16 @@
   ]
  },
  "scheduler": {
-  "slots_start": 48,
+  "slots_start": 12,
   "slots_min": 16,
-  "slots_max": 80,
+  "slots_max": 32,
   "openhands_start_interval_s": 20,
   "slots_step": 8,
   "grade_workers": 32,
-  "pull_workers": 8,
+  "pull_workers": 2,
   "max_pull_rounds": 3,
-  "ready_images_ahead": 6,
-  "min_free_docker_gb": 30,
+  "ready_images_ahead": 2,
+  "min_free_docker_gb": 45,
   "stop_free_docker_gb": 15,
   "task_disk_growth_gb": 3,
   "max_build_cache_gb": 80,
@@ -107,5 +107,6 @@
  "jobs": [
   "evalscope"
  ],
- "_comment_pacing": "2026-11-23 ~02:50 IST: ready_images_ahead 16 -> 6 after the run stopped twice on low Docker disk (ip-10-0-129-167 stores each image both compressed and unpacked, and other users hold most of the 500 GB volume). Scheduler pacing only; nothing the model sees changes."
+ "_comment_pacing": "2026-11-23 ~02:50 IST: ready_images_ahead 16 -> 6 after the run stopped twice on low Docker disk (ip-10-0-129-167 stores each image both compressed and unpacked, and other users hold most of the 500 GB volume). Scheduler pacing only; nothing the model sees changes.",
+ "_comment_pacing2": "2026-11-23 ~03:05 IST: third low-disk stop, on matplotlib images (10.7 GB each, ~17 GB on this node). Pulls 8 -> 2 at once, prefetch 6 -> 2, launch only with >= 45 GB free, slots 48/80 -> 12/32 at start/max. Scheduler pacing only; nothing the model sees changes."
 }
