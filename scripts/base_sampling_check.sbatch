@@ -18,7 +18,7 @@ echo "$(hostname) Docker free $(df -BG --output=avail /opt/sagemaker/docker/data
 # A remote server may still be loading; baseline.py treats an unreachable server as dead.
 [ -n "${MODEL_URL:-}" ] && until curl -sf -m 10 "$MODEL_URL/models" >/dev/null; do sleep 20; done
 for arm in ${ARMS:-vendor_general t10_pp0}; do
-  CFG=$REPO/configs/validation_$arm.json; RUN=/home/cs769_dhruv/runs/basecheck-$arm-v1
+  CFG=$REPO/configs/validation_$arm${CONFIG_SUFFIX:-}.json; RUN=/home/cs769_dhruv/runs/basecheck-$arm-v1   # CONFIG_SUFFIX=_lowdisk: Docker thresholds only
   "$PY" "$REPO/evals/baseline.py" --config "$CFG" --run-dir "$RUN" --suites swe_gym,swe_smith,swe_image \
       --ids @$REPO/configs/tasks/val50_both_v1.txt --model-url "${MODEL_URL:-}" --model-path "" --retry-crashed
   "$PY" "$REPO/evals/summarize.py" --run-dir "$RUN" --config "$CFG" --suites swe_gym --ids @$REPO/configs/tasks/swe_gym_validation50_v1.txt > "$RUN/summary_python.md"

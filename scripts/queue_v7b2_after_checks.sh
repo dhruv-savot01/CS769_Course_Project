@@ -10,18 +10,21 @@ FOLLOWUP=${FOLLOWUP:-123505}; SERVE=${SERVE:-123504}; ROOT=$H/rl-v7b2
 RESCORE=$H/official-rescore-v1/summary.md
 log() { echo "$(date -u '+%F %T') $*"; }
 
-# 1. Wait for every check to finish. If the follow-up job ends without all results, stop here and don't start RL.
-until [ -s "$RESCORE" ] && grep -q "arm vendor_general done" $LOGS/basecheck2-$FOLLOWUP.log && grep -q "arm t10_pp0 done" $LOGS/basecheck2-$FOLLOWUP.log; do
-  if [ -z "$(squeue -h -j $FOLLOWUP 2>/dev/null)" ]; then
-    [ -s "$RESCORE" ] && grep -q "arm t10_pp0 done" $LOGS/basecheck2-$FOLLOWUP.log && break
-    log "follow-up job $FOLLOWUP ended before all checks finished; not starting RL v7b2"; exit 1
-  fi
+# 1. Wait for every check: the follow-up step writes $DONE only after both base sampling arms and the full rescore
+#    (Verified and Multilingual) finished. If the follow-up job ends first, stop here and don't start RL.
+DONE=$H/followup-ALLDONE; DONE2=$H/basecheck-t10_pp0-DONE
+results() { find $H/basecheck-$1-v1/tasks -path '*/evalscope.?/result.json' 2>/dev/null | wc -l; }   # 300 = every job graded or crashed for good
+until [ -e $DONE ] && [ -s "$RESCORE" ] && [ -e $DONE2 ] && [ "$(results vendor_general)" -ge 300 ] && [ "$(results t10_pp0)" -ge 300 ]; do
+  [ -z "$(squeue -h -j $FOLLOWUP 2>/dev/null)" ] && { log "follow-up job $FOLLOWUP ended before all checks finished; not starting RL v7b2"; exit 1; }
+  if [ -e $DONE2 ] && [ "$(results t10_pp0)" -lt 300 ]; then log "T 1.0 arm ended with $(results t10_pp0)/300 results; not starting RL v7b2"; exit 1; fi
   sleep 120
 done
 log "all checks finished"
 
-# 2. Release the follow-up nodes: stop serving (the guard keeps removing STOP until its own file is gone).
+# 2. Release the follow-up nodes. The first rescore attempt is paused inside job $FOLLOWUP (disk filled, 2026-11-22),
+#    so the job is cancelled rather than left to end on its own. Stop serving too.
 rm -f $H/basecheck-GUARD; sleep 2; touch $H/basecheck-STOP_SERVING
+scancel $FOLLOWUP $SERVE 2>/dev/null
 until [ -z "$(squeue -h -u $USER -t RUNNING,PENDING,COMPLETING 2>/dev/null)" ]; do sleep 30; done
 log "follow-up nodes released"
 

@@ -1561,7 +1561,20 @@ Still open after this section: the teacher confound (RL v7b never ran, now queue
 - Serving: base on ip-10-0-228-21 (`scripts/serve_model.sbatch`), with sandboxes on ip-10-0-129-167 (`scripts/followup_sandbox_node.sbatch`). Sampling is sent per request, so one server covers both settings.
 - Comparison points (§4.2, §4.3): pooled base at T 0.6 is 79/300 = 26.3% Python and 101/300 = 33.7% non-Python. RL v7 u25 is 54/150 and 61/150; RL v8 u5 is 55/150 and 69/150. One 50 × 3 run has a 95% band of about ±5 points.
 - **Decision rule, fixed before the results:** if either setting brings base within about 5 points of u25 on both sets, base gets a test run at that setting, after sign-off from Dhruv and the teammate. Otherwise the T 0.6 baseline stands.
-- **Result:** SAMPLING_RESULT
+- **Result:** **Partial, 2026-11-22 17:30 UTC.** The vendor general setting (T 1.0, presence penalty 1.5) finished all 300 jobs with 0 crashes (run `basecheck-vendor_general-v1`). T 1.0 with no penalty is still running.
+
+  | 50 tasks × 3 runs | Python | Non-Python | Step-limit runs (Python / non-Python) | Empty patches (Python / non-Python) |
+  |---|---|---|---|---|
+  | Base, T 0.6, no penalty (pooled, §4.2) | 79/300 = 26.3% | 101/300 = 33.7% | 37 / 32 of 150 (11-13 rerun) | 45 / – of 150 (11-13 rerun) |
+  | **Base, T 1.0, presence penalty 1.5** | **43/150 = 28.7%** | **55/150 = 36.7%** | 19 / 12 | 18 / 16 |
+  | RL v7 update 25 | 54/150 = 36.0% | 61/150 = 40.7% | – | – |
+  | RL v8 update 5 | 55/150 = 36.7% | 69/150 = 46.0% | – | – |
+
+  - The penalty does what the model card says: it roughly halves runs that hit the step limit and cuts empty patches. But base turns most of those runs into wrong patches, not fixes.
+  - Base gains +2.4 points on Python and +3.0 on non-Python, inside the ±5-point validation noise.
+  - RL v8 update 5 still leads this setting by +8.0 and +9.3. RL v7 update 25 leads by +7.3 on Python and +4.0 on non-Python; the latter is inside noise.
+  - Under the decision rule fixed in advance, this setting does **not** come within about 5 points of update 25 on both sets, so it gets no test run.
+  - **Incident:** the rescore and this check together filled the node's Docker disk (1 GB free at 21:33 IST). That crashed 27 of this setting's jobs and every job of the T 1.0 setting before it started. The crashed jobs were rerun (`--retry-crashed`) with only the Docker thresholds lowered (`configs/validation_*_lowdisk.json`). With Dhruv's approval, five unused public images belonging to other users were deleted to free space (`lmsysorg/sglang:latest`, `vllm/vllm-openai:v0.18.0`, `python:latest/3.11/3.10`). Their digests are logged in `/home/cs769_dhruv/runs/deleted_shared_images_ip-10-0-129-167_20261122.txt` for restore.
 
 ### 12.4 Future-history and network audit of the test runs (objection 2)
 - **Approval:** Dhruv, 2026-11-22: "start the future-history audit too". It runs after the final checkpoint was chosen and tested, and counts patterns only. Nothing from it feeds training, prompts, the harness or checkpoint choice. This narrows the earlier reading of the held-out rule (§1.5), which treated any reading of test trajectories as forbidden. CLAUDE.md forbids *tuning* from them.
