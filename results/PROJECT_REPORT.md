@@ -1483,7 +1483,7 @@ Behaviour: base 143 empty patches, median 65 steps and 141 turns with no tool ca
 
 ### 11.2 Limitations
 - **Single test runs per model,** with bootstrap CIs over instances rather than across seeds.
-- **No official-grader equivalence check** (§1.5). EvalScope's SWE-bench grading was not compared with the official `swebench` harness. This affects absolute rates, not the paired gain.
+- **Official-grader equivalence:** not checked before the deadline. Checked afterwards in §12.2.
 - **The test-suite images were not scrubbed of future git history** (§1.5), unlike every training, validation, ProMax and held-out sandbox. **Whether any model read future history on the test suites was not measured.** Measuring it would mean reading test-suite trajectories, and the project's held-out rule forbids that: test suites are used only to score a pre-chosen checkpoint, and test trajectories are not read. This was a deliberate choice, not an oversight. Base and trained models ran on identical images (same digests, §3.2), so both were equally exposed. The direction of any bias on the gain is unknown.
 - **The Python validation set was never gold/empty-checked** (§4.1). Only its grader code was checked, on RL v1 training tasks.
 - **The held-out set and much of the evaluation code are uncommitted** (§9.2): the task list, builders, `paired_bootstrap.py`, the 50-task lists and most configs after 11-09.
@@ -1532,6 +1532,36 @@ Behaviour: base 143 empty patches, median 65 steps and 141 turns with no tool ca
 9. **Infrastructure:** checkpoints on a filesystem verified with random-data writes; caches off small root disks; GPU placeholders against opportunistic takers; detached keepers; idempotent, resumable runs (`--retry-crashed`, learner state mirrored every update).
 
 ---
+
+## 12. Post-course robustness checks (2026-11-22)
+
+After the course deadline, Dhruv asked which reviewer objections could be ruled out and to run the two cheapest checks that decide whether the headline survives (Dhruv 2026-11-22: "start with 5 and 1, DO THE TESTS"; up to 2 nodes). Neither check runs a model on a test suite, so neither adds to the test-run total in `results/test_runs.md`.
+
+### 12.1 Objections ruled out with existing evidence
+| Objection | Status | Evidence |
+|---|---|---|
+| "Base was badly configured: no anti-repetition setting" | **Largely ruled out** | The local model card (`CS769_Models/Qwen3.5-4B/README.md`, lines 834–836 and 1135–1145) recommends `temperature=0.6, top_p=0.95, top_k=20, presence_penalty=0.0` for *thinking mode, precise coding tasks*. That is exactly base's evaluation setting (§3.1). The card's presence penalty 1.5 belongs to its *general-task* settings, and it warns that a penalty "may occasionally result in language mixing and a slight decrease in model performance". An earlier note in this project said the card was missing; it is not. §12.3 tests the card's general-task setting anyway. |
+| "The final pick broke the selection rule" | **Removable by reporting** | Test run #2 (RL v7 update 25) was chosen in advance under the rule: +19.0 (+14.4 to +23.4) on Verified, +21.3 (+15.7 to +27.0) on Multilingual. Reporting it as the rule-compliant headline, alongside v8u5, costs about 2.5 points and removes the objection. |
+| "The trainer's temperature didn't match the sampler's" | **Not a threat to the measured gain** | It makes the gradient biased, which affects training efficiency, not whether the evaluated gain is real. Kept as a methods note (§11.2). |
+| "`rl_v8_stage2.json` was edited after the run" | **Fixable** | The config that actually trained v8u5 is saved at `rl-v8/update_5/config_ip-10-0-237-45.json`. |
+| "Only one harness" | **Scoping, not validity** | A bash-only harness was chosen on 2026-11-02 so harness features could not inflate the gain, and the claim is stated for that harness. An OpenHands result would add evidence but is not needed to defend the claim. |
+
+Still open after this section: the teacher confound (RL v7b never ran; the teacher was on in all 26 RL v7 updates, though it contributed nothing in RL v8), seed replicates, the future-history and GitHub-fetch count on test trajectories (needs Dhruv's OK), and the Python validation gold check.
+
+### 12.2 Official SWE-bench grader rescore (objection 5)
+- **Method** (`evals/official_rescore.py`, `scripts/official_rescore.sbatch`): each task's final patch from test runs #1 (base), #2 (RL v7 u25) and #5 (RL v8 u5), the patch EvalScope graded, is re-graded by `swebench==4.1.0` `run_evaluation` in the official prebuilt `swebench/sweb.eval.x86_64.*` images, against the dataset snapshots EvalScope read: `princeton-nlp/SWE-bench_Verified@c104f840` and `SWE-bench/SWE-bench_Multilingual@846e647b`. Only patches are read, never trajectories. Empty patches count as failures in both graders, and the denominator is the full suite.
+- **Why it is a real check:** EvalScope reuses swebench's `make_test_spec` and `get_eval_report`, but runs the container, patch application and test command itself. The official harness does those steps its own way.
+- Run directory: `/home/cs769_dhruv/runs/official-rescore-v1`.
+- **Result:** RESCORE_RESULT
+
+### 12.3 Base under other sampling settings (objection 1)
+- **Method** (`scripts/base_sampling_check.sbatch`): base Qwen3.5-4B on the same 50-task Python and non-Python validation sets, 3 runs each, in the same harness, limits and scrubbed images as every checkpoint's validation (`configs/validation.json`). Only sampling changes:
+  - `configs/validation_vendor_general.json`: the card's general-task thinking setting, T 1.0, top-p 0.95, top-k 20, **presence penalty 1.5**.
+  - `configs/validation_t10_pp0.json`: T 1.0 with no penalty, to separate temperature from the penalty.
+- Serving: base on ip-10-0-228-21 (`scripts/serve_model.sbatch`), with sandboxes on ip-10-0-129-167 (`scripts/followup_sandbox_node.sbatch`). Sampling is sent per request, so one server covers both settings.
+- Comparison points (§4.2, §4.3): pooled base at T 0.6 is 79/300 = 26.3% Python and 101/300 = 33.7% non-Python. RL v7 u25 is 54/150 and 61/150; RL v8 u5 is 55/150 and 69/150. One 50 × 3 run has a 95% band of about ±5 points.
+- **Decision rule, fixed before the results:** if either setting brings base within about 5 points of u25 on both sets, base gets a test run at that setting, after sign-off from Dhruv and the teammate. Otherwise the T 0.6 baseline stands.
+- **Result:** SAMPLING_RESULT
 
 ## Appendix A. Run directory index (`/home/cs769_dhruv/runs/` unless noted)
 | Directory | Content | Key number |
