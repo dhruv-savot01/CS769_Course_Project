@@ -1,0 +1,17 @@
+# SWE-agent second harness (2026-11-23), layered on SWE-agent v1.1.0's stock
+# config/benchmarks/anthropic_filemap_multilingual.yaml, used unchanged for both suites.
+# Only the model connection and the budgets we fix for every harness are set here; nothing changes what
+# the agent sees. The driver (evals/sweagent_run.py) fills in api_base for each model.
+agent:
+  model:
+    name: openai/qwen3.5-4b
+    api_key: EMPTY
+    temperature: 0.6            # the evaluation sampler used for base and trained models in EvalScope
+    top_p: 0.95
+    completion_kwargs:
+      extra_body:
+        top_k: 20
+    max_output_tokens: 32768    # = the server's max_new_tokens, as in EvalScope
+    per_instance_call_limit: 250   # our 250-step budget
+    per_instance_cost_limit: 0     # local model: no cost accounting
+    total_cost_limit: 0
