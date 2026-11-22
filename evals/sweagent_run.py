@@ -65,7 +65,10 @@ class Images:
         self.lock = threading.Lock()
         from swerex.deployment.config import DockerDeploymentConfig
         from swerex.deployment.docker import DockerDeployment
-        self.dockerfile = DockerDeployment.from_config(DockerDeploymentConfig(image='x', python_standalone_dir='/root')).glibc_dockerfile
+        # The Dockerfile text SWE-ReX builds from, read without creating a deployment object (its finalizer hangs).
+        from types import SimpleNamespace
+        cfg = DockerDeploymentConfig(image='x', python_standalone_dir='/root')
+        self.dockerfile = DockerDeployment.glibc_dockerfile.fget(SimpleNamespace(_config=cfg))
 
     def note(self, kind, image):
         with self.lock:
@@ -84,6 +87,7 @@ class Images:
             else:
                 return f'pull failed {base}'
         tag = tag_for(iid)
+        print(f'{time.strftime("%T")} building {tag}', flush=True)
         if sh('docker', 'image', 'inspect', tag).returncode == 0:
             return ''
         for attempt in range(3):
