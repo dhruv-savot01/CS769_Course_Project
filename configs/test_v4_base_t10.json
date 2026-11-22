@@ -51,7 +51,7 @@
   "grade_workers": 32,
   "pull_workers": 8,
   "max_pull_rounds": 3,
-  "ready_images_ahead": 16,
+  "ready_images_ahead": 6,
   "min_free_docker_gb": 30,
   "stop_free_docker_gb": 15,
   "task_disk_growth_gb": 3,
@@ -106,5 +106,6 @@
  },
  "jobs": [
   "evalscope"
- ]
+ ],
+ "_comment_pacing": "2026-11-23 ~02:50 IST: ready_images_ahead 16 -> 6 after the run stopped twice on low Docker disk (ip-10-0-129-167 stores each image both compressed and unpacked, and other users hold most of the 500 GB volume). Scheduler pacing only; nothing the model sees changes."
 }
