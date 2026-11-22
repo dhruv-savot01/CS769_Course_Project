@@ -1546,7 +1546,7 @@ After the course deadline, Dhruv asked which reviewer objections could be ruled 
 | "`rl_v8_stage2.json` was edited after the run" | **Fixable** | The config that actually trained v8u5 is saved at `rl-v8/update_5/config_ip-10-0-237-45.json`. |
 | "Only one harness" | **Scoping, not validity** | A bash-only harness was chosen on 2026-11-02 so harness features could not inflate the gain, and the claim is stated for that harness. An OpenHands result would add evidence but is not needed to defend the claim. |
 
-Still open after this section: the teacher confound (RL v7b never ran; the teacher was on in all 26 RL v7 updates, though it contributed nothing in RL v8), seed replicates, and the Python validation gold check. The future-history and network question is measured in §12.4.
+Still open after this section: the teacher confound (RL v7b never ran, now queued as RL v7b2 in §12.5; the teacher was on in all 26 RL v7 updates, though it contributed nothing in RL v8), seed replicates, and the Python validation gold check. The future-history and network question is measured in §12.4.
 
 ### 12.2 Official SWE-bench grader rescore (objection 5)
 - **Method** (`evals/official_rescore.py`, `scripts/official_rescore.sbatch`): each task's final patch from test runs #1 (base), #2 (RL v7 u25) and #5 (RL v8 u5), the patch EvalScope graded, is re-graded by `swebench==4.1.0` `run_evaluation` in the official prebuilt `swebench/sweb.eval.x86_64.*` images, against the dataset snapshots EvalScope read: `princeton-nlp/SWE-bench_Verified@c104f840` and `SWE-bench/SWE-bench_Multilingual@846e647b`. Only patches are read, never trajectories. Empty patches count as failures in both graders, and the denominator is the full suite.
@@ -1594,6 +1594,18 @@ Still open after this section: the teacher confound (RL v7b never ran; the teach
   | RL v8 u5 | Multilingual | +22.3 (+17.0 to +27.7) | +21.8 | +22.2 | +20.6 | +20.8 (+14.4 to +26.7), 236 tasks |
 
 - **Conclusion:** future history and internet access did not produce the gain. Removing every task where either model touched history or the network changes it by at most 1.5 points, and every interval stays far above zero. The unscrubbed test images and open network remain limitations of the setup, but not explanations of the result.
+
+### 12.5 RL v7b2: the teacher ablation (queued 2026-11-22)
+- **Request:** Dhruv, 2026-11-22: "queue RL v7b once the checks finish, only after the tests finish on Verified and Multilingual". `scripts/queue_v7b2_after_checks.sh` waits for both base sampling arms (§12.3) and the official rescore of both suites (§12.2). It releases those nodes before taking 2 new ones, so we never hold more than 2.
+- **What it isolates:** the teacher term. Its average teacher-minus-student gap was small throughout RL v7: −0.044 at update 0, shrinking to about 0 by update 25 (`rl-v7/update_*/learner.json`). Times the 0.25 coefficient, that is about −0.01 per token, against outcome advantages of order ±0.5. So the term was probably minor, but it was never isolated.
+- **Config** (`configs/rl_v7b2.json`): `rl_v7.json` with only the teacher block removed. Two other changes keep the comparison clean:
+  - `keep_no_signal: true`. In v7 the teacher also turned on `--keep-no-signal`, so groups with equal rewards stayed in training and still carried the loop-gate penalty. `training/rl_loop.py` now accepts this as its own config key.
+  - `gpus_by_node` removed, because no GPUs are reserved for a teacher.
+  - The never-run `rl_v7b.json` from 11-13 differed from v7 in rollout timeout, crash retries and vLLM kernel. It is superseded.
+- **Launch,** the same as v7: coordinator `--rollout-nodes 2 --colocate-learner --max-tokens 48000 --max-image-tasks-per-node 90`, plus `--updates 26` (updates 0–25), from base, on v7's update-0 pool (`rl-v5/pool.txt`, 306 tasks). Every policy is kept. Run directory: `/home/cs769_dhruv/runs/rl-v7b2`.
+- **Known differences from v7:** learner kernels are now fla (numerically equivalent, faster); v7 ran on 1–3 nodes over time, while v7b2 runs on 2; vLLM sampling is unseeded, as in v7.
+- **Comparison when done:** v7b2 update 25 against v7 update 25 on the 50 × 3 validation sets. A difference inside about ±5 points means no measurable teacher effect. Any test-suite run of v7b2 would need sign-off and count toward the team total.
+- **Result:** RL_V7B2_RESULT
 
 ## Appendix A. Run directory index (`/home/cs769_dhruv/runs/` unless noted)
 | Directory | Content | Key number |

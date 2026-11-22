@@ -438,7 +438,7 @@ def main():
                         '--invalid-reward', str(json.loads(Path(a.config).read_text()).get('invalid_reward', 0.0)),
                         *(['--mask-limits', '--step-limits', str(update_dir / 'plan.json'), '--default-step-limit', str(config.get('agent_max_steps') or 250)]
                           if config.get('mask_limits') else []),
-                        *(['--keep-no-signal'] if config.get('opd') else []),
+                        *(['--keep-no-signal'] if config.get('opd') or config.get('keep_no_signal') else []),
                         *(['--loop-gate', str(config['loop_gate']['consecutive'])] if config.get('loop_gate') else [])], check=True,
                        stdout=open(update_dir / 'examples.log', 'w'), stderr=subprocess.STDOUT)
         (examples / 'READY').touch()
