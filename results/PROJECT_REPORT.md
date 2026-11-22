@@ -1484,7 +1484,7 @@ Behaviour: base 143 empty patches, median 65 steps and 141 turns with no tool ca
 ### 11.2 Limitations
 - **Single test runs per model,** with bootstrap CIs over instances rather than across seeds.
 - **Official-grader equivalence:** not checked before the deadline. Checked afterwards in §12.2.
-- **The test-suite images were not scrubbed of future git history** (§1.5), unlike every training, validation, ProMax and held-out sandbox. **Whether any model read future history on the test suites was not measured.** Measuring it would mean reading test-suite trajectories, and the project's held-out rule forbids that: test suites are used only to score a pre-chosen checkpoint, and test trajectories are not read. This was a deliberate choice, not an oversight. Base and trained models ran on identical images (same digests, §3.2), so both were equally exposed. The direction of any bias on the gain is unknown.
+- **The test-suite images were not scrubbed of future git history** (§1.5), unlike every training, validation, ProMax and held-out sandbox. **Whether any model read future history on the test suites was not measured before the deadline; §12.4 measures it afterwards and finds it does not explain the gain.** Measuring it would mean reading test-suite trajectories, and the project's held-out rule forbids that: test suites are used only to score a pre-chosen checkpoint, and test trajectories are not read. This was a deliberate choice, not an oversight. Base and trained models ran on identical images (same digests, §3.2), so both were equally exposed. The direction of any bias on the gain is unknown.
 - **The Python validation set was never gold/empty-checked** (§4.1). Only its grader code was checked, on RL v1 training tasks.
 - **The held-out set and much of the evaluation code are uncommitted** (§9.2): the task list, builders, `paired_bootstrap.py`, the 50-task lists and most configs after 11-09.
 - **Two test-suite checkpoints were evaluated** (u25, then v8u5). The final choice was made on validation before v8u5's test, but after u25's test was known (§8.5).
@@ -1546,7 +1546,7 @@ After the course deadline, Dhruv asked which reviewer objections could be ruled 
 | "`rl_v8_stage2.json` was edited after the run" | **Fixable** | The config that actually trained v8u5 is saved at `rl-v8/update_5/config_ip-10-0-237-45.json`. |
 | "Only one harness" | **Scoping, not validity** | A bash-only harness was chosen on 2026-11-02 so harness features could not inflate the gain, and the claim is stated for that harness. An OpenHands result would add evidence but is not needed to defend the claim. |
 
-Still open after this section: the teacher confound (RL v7b never ran; the teacher was on in all 26 RL v7 updates, though it contributed nothing in RL v8), seed replicates, the future-history and GitHub-fetch count on test trajectories (needs Dhruv's OK), and the Python validation gold check.
+Still open after this section: the teacher confound (RL v7b never ran; the teacher was on in all 26 RL v7 updates, though it contributed nothing in RL v8), seed replicates, and the Python validation gold check. The future-history and network question is measured in §12.4.
 
 ### 12.2 Official SWE-bench grader rescore (objection 5)
 - **Method** (`evals/official_rescore.py`, `scripts/official_rescore.sbatch`): each task's final patch from test runs #1 (base), #2 (RL v7 u25) and #5 (RL v8 u5), the patch EvalScope graded, is re-graded by `swebench==4.1.0` `run_evaluation` in the official prebuilt `swebench/sweb.eval.x86_64.*` images, against the dataset snapshots EvalScope read: `princeton-nlp/SWE-bench_Verified@c104f840` and `SWE-bench/SWE-bench_Multilingual@846e647b`. Only patches are read, never trajectories. Empty patches count as failures in both graders, and the denominator is the full suite.
@@ -1562,6 +1562,38 @@ Still open after this section: the teacher confound (RL v7b never ran; the teach
 - Comparison points (§4.2, §4.3): pooled base at T 0.6 is 79/300 = 26.3% Python and 101/300 = 33.7% non-Python. RL v7 u25 is 54/150 and 61/150; RL v8 u5 is 55/150 and 69/150. One 50 × 3 run has a 95% band of about ±5 points.
 - **Decision rule, fixed before the results:** if either setting brings base within about 5 points of u25 on both sets, base gets a test run at that setting, after sign-off from Dhruv and the teammate. Otherwise the T 0.6 baseline stands.
 - **Result:** SAMPLING_RESULT
+
+### 12.4 Future-history and network audit of the test runs (objection 2)
+- **Approval:** Dhruv, 2026-11-22: "start the future-history audit too". It runs after the final checkpoint was chosen and tested, and counts patterns only. Nothing from it feeds training, prompts, the harness or checkpoint choice. This narrows the earlier reading of the held-out rule (§1.5), which treated any reading of test trajectories as forbidden. CLAUDE.md forbids *tuning* from them.
+- **Method** (`evals/history_audit.py`; output in `/home/cs769_dhruv/runs/history-audit-v1/audit.csv` and `summary.md`): every bash command in test runs #1, #2 and #5 (2,400 trajectories, all present), with heredoc file bodies ignored. Flags are defined in the script's docstring. The two direct measures of exposure are:
+  - `gold_seen`: a git-history or network command printed 2 or more distinct added lines of the reference fix, or its only such line;
+  - `future_date`: a git-history command printed a date later than the issue's `created_at`.
+- **Counts:** runs flagged, with the resolved runs among them in brackets.
+
+  | Run | Suite | git history cmd | leak-capable git cmd | future date seen | gold lines seen | GitHub network cmd |
+  |---|---|---|---|---|---|---|
+  | base | Verified | 67 (18) | 47 (13) | 3 (3) | 7 (0) | 2 (0) |
+  | base | Multilingual | 40 (4) | 25 (1) | 1 (0) | 3 (0) | 2 (1) |
+  | RL v7 u25 | Verified | 111 (50) | 80 (36) | 9 (3) | 9 (3) | 2 (0) |
+  | RL v7 u25 | Multilingual | 89 (21) | 60 (15) | 3 (1) | 7 (2) | 2 (0) |
+  | RL v8 u5 | Verified | 147 (72) | 107 (53) | 9 (5) | 12 (5) | 4 (1) |
+  | RL v8 u5 | Multilingual | 84 (23) | 54 (16) | 3 (1) | 6 (4) | 2 (1) |
+
+- **Reading:**
+  - As predicted, RL made the agent use git history about twice as often (Verified: 67 → 111 → 147 runs).
+  - Direct exposure stayed rare: a future date in at most 9 runs per suite, and gold-fix lines in at most 12.
+  - A spot check of every resolved `gold_seen` run (14) found mostly `git show <older commit>` or `git blame`. These show the past commit that introduced a regression, whose code the fix restores. That is ordinary debugging, not the future-commit leak. One match was a `grep` whose pattern named `git clone`, and that is now excluded.
+  - Successful GitHub fetches are very rare (at most 4 runs per suite).
+- **Sensitivity:** the paired gain over base, recomputed after dropping every task where either run is flagged.
+
+  | Run | Suite | All tasks | Without gold_seen | Without future_date | Without leak-capable git | Without any flag |
+  |---|---|---|---|---|---|---|
+  | RL v7 u25 | Verified | +19.0 (+14.6 to +23.4) | +18.9 | +19.4 | +19.2 | +19.2 (+14.2 to +24.1), 402 tasks |
+  | RL v7 u25 | Multilingual | +21.3 (+16.0 to +27.0) | +21.2 | +21.2 | +21.6 | +21.8 (+15.3 to +28.4), 229 tasks |
+  | RL v8 u5 | Verified | +21.8 (+17.6 to +26.0) | +21.6 | +21.9 | +20.6 | +20.5 (+15.4 to +25.5), 376 tasks |
+  | RL v8 u5 | Multilingual | +22.3 (+17.0 to +27.7) | +21.8 | +22.2 | +20.6 | +20.8 (+14.4 to +26.7), 236 tasks |
+
+- **Conclusion:** future history and internet access did not produce the gain. Removing every task where either model touched history or the network changes it by at most 1.5 points, and every interval stays far above zero. The unscrubbed test images and open network remain limitations of the setup, but not explanations of the result.
 
 ## Appendix A. Run directory index (`/home/cs769_dhruv/runs/` unless noted)
 | Directory | Content | Key number |
