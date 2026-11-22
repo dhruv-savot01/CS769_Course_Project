@@ -5,7 +5,7 @@
 # the RL v7b2 gate waits for it before releasing that node.
 #   nohup scripts/queue_val_gold_after_rescore.sh > /fsx/dhruv.savot/CS769_Runs/logs/val_gold.log 2>&1 &
 set -u
-R=/fsx/dhruv.savot/CS769_Course_Project; H=/home/cs769_dhruv/runs; OUT=$H/val-gold-v1; JOB=${JOB:-123505}
+R=/fsx/dhruv.savot/CS769_Course_Project; H=/home/cs769_dhruv/runs; OUT=$H/val-gold-v1; JOB=${JOB:-123511}
 mkdir -p $OUT
 until [ -s $H/official-rescore-v1/summary.md ] && [ -e $H/test-v4-base-t10/DONE ]; do   # and after test run #6 (Dhruv 2026-11-23: T 1.0 first)
   [ -z "$(squeue -h -j $JOB 2>/dev/null)" ] && { echo "$(date -u '+%F %T') job $JOB ended first; gold check not run"; touch $OUT/DONE; exit 1; }

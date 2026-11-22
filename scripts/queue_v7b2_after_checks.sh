@@ -6,7 +6,7 @@
 #   nohup scripts/queue_v7b2_after_checks.sh > /fsx/dhruv.savot/CS769_Runs/logs/queue_v7b2.log 2>&1 &
 set -u
 R=/fsx/dhruv.savot/CS769_Course_Project; H=/home/cs769_dhruv/runs; LOGS=/fsx/dhruv.savot/CS769_Runs/logs
-FOLLOWUP=${FOLLOWUP:-123505}; SERVE=${SERVE:-123504}; ROOT=$H/rl-v7b2
+FOLLOWUP=${FOLLOWUP:-123511}; SERVE=${SERVE:-123504}; ROOT=$H/rl-v7b2
 RESCORE=$H/official-rescore-v1/summary.md
 log() { echo "$(date -u '+%F %T') $*"; }
 
