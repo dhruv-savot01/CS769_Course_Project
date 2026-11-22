@@ -13,8 +13,9 @@ log() { echo "$(date -u '+%F %T') $*"; }
 # 1. Wait for every check: the follow-up step writes $DONE only after both base sampling arms and the full rescore
 #    (Verified and Multilingual) finished. If the follow-up job ends first, stop here and don't start RL.
 DONE=$H/followup-ALLDONE; DONE2=$H/basecheck-t10_pp0-DONE
+GOLD=$H/val-gold-v1/DONE   # Python validation gold check runs on the sandbox node after the rescore (queue_val_gold_after_rescore.sh)
 results() { find $H/basecheck-$1-v1/tasks -path '*/evalscope.?/result.json' 2>/dev/null | wc -l; }   # 300 = every job graded or crashed for good
-until [ -e $DONE ] && [ -s "$RESCORE" ] && [ -e $DONE2 ] && [ "$(results vendor_general)" -ge 300 ] && [ "$(results t10_pp0)" -ge 300 ]; do
+until [ -e $DONE ] && [ -s "$RESCORE" ] && [ -e $GOLD ] && [ -e $DONE2 ] && [ "$(results vendor_general)" -ge 300 ] && [ "$(results t10_pp0)" -ge 300 ]; do
   [ -z "$(squeue -h -j $FOLLOWUP 2>/dev/null)" ] && { log "follow-up job $FOLLOWUP ended before all checks finished; not starting RL v7b2"; exit 1; }
   if [ -e $DONE2 ] && [ "$(results t10_pp0)" -lt 300 ]; then log "T 1.0 arm ended with $(results t10_pp0)/300 results; not starting RL v7b2"; exit 1; fi
   sleep 120
