@@ -396,3 +396,20 @@ V = Verified, ML = Multilingual. "Traj." = total training trajectories, computed
 - DeepSeek-V3.x and Kimi-K2 agentic RL sections (not checked).
 - The SWE-RL step and batch figures, which come from a third-party summary.
 - One embedded instruction in the SWE-Gym HTML page was ignored.
+
+## Addendum 2026-11-23: evaluation sampling used by Qwen SWE-agent papers
+
+Collected after test run #6 showed base Qwen3.5-4B scores 32.8% at T 0.6 and 50.2% at T 1.0 in our harness. Most of these come from search snippets and model cards; the primary PDFs were not read in full.
+
+| Work | Model | Evaluation sampling | Source |
+|---|---|---|---|
+| Arctic-SWE (arXiv 2610.24914) | Qwen3.5-4B base and RL checkpoints | Base at T 1.0, top-p/top-k off; RL checkpoints at T 1.0, top-p 0.95 (some top-k 20); each checkpoint reported under the best of 3 sampling configs on Verified | paper, via search |
+| OPRD | Qwen3.5-4B | T 1.0, top-p 0.95 | survey §1 |
+| Qwen's own SWE-bench scaffold | Qwen3.x | T 1.0, top-p 0.95 (user report in a QwenLM GitHub discussion, not an official statement) | GitHub discussion |
+| DeepSWE-Preview | Qwen3-32B RL | T 1.0 (model card; rLLM scripts `TEMP=1.0`) | model card |
+| "On Randomness in Agentic Evals" (arXiv 2602.07150) | Qwen3-32B base | T 0.6, top-p 0.95, top-k 20 (card's thinking setting) | paper, via search |
+| V3AST-Bench (arXiv 2610.35188) | Qwen3.5-4B in mini-SWE-agent | T 0.6, top-p 0.95 (notes the vLLM default T 1.0 was used elsewhere) | paper, via search |
+| SWE-Gym (Qwen2.5) | Qwen2.5-Coder | T 0 | paper |
+| Qwen3.5-4B model card | — | Thinking, precise coding (e.g. WebDev): T 0.6; thinking, general: T 1.0 + presence 1.5 | local README |
+
+Reading: the RL papers on Qwen3.x/3.5 mostly evaluate at **T 1.0, top-p 0.95**, not the card's coding setting. Arctic-SWE's base Qwen3.5-4B at T 1.0 (47.4% in mini-swe-agent-plus) is close to our base at T 1.0 (50.2%), while our original T 0.6 baseline (32.8%) was out of line with that literature. FrogNano's sampling was not found.
