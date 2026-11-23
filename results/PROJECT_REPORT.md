@@ -4,6 +4,7 @@
 
 - **Team:** Dhruv Savot (PI, makes the decisions; called "Dhruv" below) and one teammate who shares the compute allocation. Engineering, runs and analysis were carried out by Claude Code sessions working for Dhruv; in this report "the assistant" means those sessions. Unless stated otherwise, the assistant proposed a change and Dhruv approved it. Decisions Dhruv made himself are quoted in his own words where the transcripts preserve them.
 - **Period:** 2026-11-01 (project brief) to 2026-11-21 ~12:40 UTC (Dhruv declared the project complete and all compute was released).
+- **Post-course checks:** 2026-11-22 to 2026-11-23 ~17:25 IST (§12), stopped at Dhruv's request with all compute released. They changed the headline: see the correction at the top of §0.
 - **Written:** 2026-11-21, from the repository (`CLAUDE.md`, `results/*.md`, `research_notes/*.md`, `configs/`, code), the run directories under `/home/cs769_dhruv/runs/` and `/fsx/dhruv.savot/CS769_Runs/`, the auto-memory notes, and the 12 session transcripts (2026-11-01 to 2026-11-21). All times are UTC. Where sources disagree, both values are given. Anything not checkable is marked **(unverified)**.
 
 **Reading guide:** §0 is self-contained: results, the final recipe, a glossary, the base yardsticks and a one-line summary of every run. §§3–9 follow the project in time. §2 (infrastructure) and the appendices are reference material, and readers interested only in the science can skip them. Corrections made after review are listed in Appendix E.2–E.3.
@@ -1554,7 +1555,18 @@ Still open after this section: the teacher confound (RL v7b never ran, now queue
 - **Method** (`evals/official_rescore.py`, `scripts/official_rescore.sbatch`): each task's final patch from test runs #1 (base), #2 (RL v7 u25) and #5 (RL v8 u5), the patch EvalScope graded, is re-graded by `swebench==4.1.0` `run_evaluation` in the official prebuilt `swebench/sweb.eval.x86_64.*` images, against the dataset snapshots EvalScope read: `princeton-nlp/SWE-bench_Verified@c104f840` and `SWE-bench/SWE-bench_Multilingual@846e647b`. Only patches are read, never trajectories. Empty patches count as failures in both graders, and the denominator is the full suite.
 - **Why it is a real check:** EvalScope reuses swebench's `make_test_spec` and `get_eval_report`, but runs the container, patch application and test command itself. The official harness does those steps its own way.
 - Run directory: `/home/cs769_dhruv/runs/official-rescore-v1`.
-- **Result:** RESCORE_RESULT
+- **Result: incomplete.** All work was stopped on 2026-11-23 ~17:25 IST at Dhruv's request ("Kill every process, update the Project Report and then stop this chat"). The rescore had graded 157 Verified tasks for all four runs (base T 0.6, RL v7 u25, RL v8 u5 and, added later, base T 1.0 from test run #6), alphabetically from `astropy__astropy-12907` to `sympy__sympy-20916` with gaps. Multilingual was never reached. Partial results (`/home/cs769_dhruv/runs/official-rescore-v1`):
+
+  | Run (157 Verified tasks) | Official resolved | EvalScope resolved | Same verdict |
+  |---|---|---|---|
+  | Base, T 0.6 | 69 | 64 | 152 / 157 |
+  | RL v7 u25 | 88 | 79 | 148 / 157 |
+  | RL v8 u5 (final) | 84 | 84 | 157 / 157 |
+  | Base, T 1.0 | 86 | 86 | 157 / 157 |
+
+  - The comparison that matters agrees exactly: final vs base T 1.0 is −1.3 points on this subset under both graders (−8.3 to +5.7). The subset is not representative; on the full suite EvalScope gives +4.4.
+  - The official grader passes 5 more base-T 0.6 tasks and 9 more u25 tasks than EvalScope. On this subset the old headline comparison (final vs base T 0.6) is +9.6 under the official grader vs +12.7 under EvalScope. Why EvalScope failed those 14 was not investigated.
+  - The rescore was interrupted twice: once when the follow-up job ended (§12.6), once when it was paused for test run #7.
 
 ### 12.3 Base under other sampling settings (objection 1)
 - **Method** (`scripts/base_sampling_check.sbatch`): base Qwen3.5-4B on the same 50-task Python and non-Python validation sets, 3 runs each, in the same harness, limits and scrubbed images as every checkpoint's validation (`configs/validation.json`). Only sampling changes:
@@ -1656,7 +1668,22 @@ Still open after this section: the teacher confound (RL v7b never ran, now queue
 - **Launch,** the same as v7: coordinator `--rollout-nodes 2 --colocate-learner --max-tokens 48000 --max-image-tasks-per-node 90`, plus `--updates 26` (updates 0–25), from base, on v7's update-0 pool (`rl-v5/pool.txt`, 306 tasks). Every policy is kept. Run directory: `/home/cs769_dhruv/runs/rl-v7b2`.
 - **Known differences from v7:** learner kernels are now fla (numerically equivalent, faster); v7 ran on 1–3 nodes over time, while v7b2 runs on 2; vLLM sampling is unseeded, as in v7.
 - **Comparison when done:** v7b2 update 25 against v7 update 25 on the 50 × 3 validation sets. A difference inside about ±5 points means no measurable teacher effect. Any test-suite run of v7b2 would need sign-off and count toward the team total.
-- **Result:** RL_V7B2_RESULT
+- **Result: not run.** On 2026-11-23 Dhruv moved SWE-agent ahead of RL v7b2, then asked for test runs #6–#7 and the held-out T 1.0 runs first; all work was stopped before RL v7b2 started. After test run #6 the RL gain over the best base setting is +4.4 / +3.3, so the teacher question matters less than it did.
+
+### 12.6 What was run, what was stopped (2026-11-23)
+- **Done and in this report:** base under two other sampling settings on validation (§12.3); test run #6, base at T 1.0; test run #7, the final model at T 1.0; the final model at T 1.0 on validation; the future-history audit (§12.4); a literature survey with an addendum on evaluation sampling (`research_notes/rl_swe_agents_survey_2026-11-22.md`).
+- **Team-wide test-suite total: 7 logged runs** (#1 base, #2 u25, #3–#4 ProMax, #5 final, #6 base T 1.0, #7 final T 1.0). Teammate sign-off for #6 and #7 is not recorded.
+- **Stopped incomplete, 2026-11-23 ~17:25 IST, at Dhruv's request; all processes killed and both nodes released:**
+  - Official rescore: 157 of 500 Verified tasks, no Multilingual (§12.2).
+  - Held-out `heldout_ml_v1` at T 1.0: base had graded 22 of 293 tasks (1 resolved; base T 0.6 and final T 0.6 solved 1 and 2 of the same 22), too few to read. The final model at T 1.0 never started. Config `configs/heldout_ml_v1_t10.json`, script `scripts/heldout_t10_after_run7.sh`, partial run `/home/cs769_dhruv/runs/heldout-ml-v1-t10-base`. **The held-out +6.8 is therefore still measured against base at T 0.6 only and carries the same caveat as the old headline.**
+  - Python validation gold check: never ran (queued behind the rescore).
+  - SWE-agent second harness: installed (v1.1.0, `/fsx/dhruv.savot/envs/sweagent`), driver `evals/sweagent_run.py` and config `configs/sweagent/cs769_v1.yaml` written, smoke test reached the agent stage on 3 SWE-Gym validation tasks but was stopped before any task finished. No test-suite run.
+  - RL v7b2 (§12.5): never started.
+- **Incidents:**
+  - 2026-11-23 ~00:52 IST: killing paused rescore processes ended the follow-up job 123505, because one was its batch step; the sandbox node was retaken as holder job 123511 while still idle. Lesson recorded in auto-memory.
+  - Test run #6 stopped three times on low Docker disk (other users hold ~390 GB of the node's 500 GB volume; Verified matplotlib images are ~17 GB each on this node). Resumed with `--retry-crashed` and slower pacing; only unfinished jobs were rerun.
+  - The first held-out serving switch started before the GPUs had freed and stalled ~20 minutes; fixed in the script.
+- **Cleanup at stop:** our labelled containers and the images our own runs pulled (per their `pulled_images.txt` / `images.txt`) were removed from ip-10-0-129-167, plus one unlabelled Multi-SWE-bench grading container for our task `cli__cli-8459` started inside our job. An unrelated `nix_swe` container was left alone.
 
 ## Appendix A. Run directory index (`/home/cs769_dhruv/runs/` unless noted)
 | Directory | Content | Key number |
@@ -1665,6 +1692,11 @@ Still open after this section: the teacher confound (RL v7b never ran, now queue
 | `test-v2-rl-v7-update_25` | Test run #2 | V 259/500, ML 110/300 |
 | `promax-v1-base`, `promax-v1-rl-v7-update_25`, `promax-gold` | Runs #3–4, grader check | 25/170, 28/170; 70/74 OK |
 | `test-v3-rl-v8-update_5` | Test run #5 | V 273/500, ML 113/300 |
+| `test-v4-base-t10` | Test run #6, base at T 1.0 | V 251/500, ML 103/300 |
+| `test-v5-rl-v8-update_5-t10` | Test run #7, final model at T 1.0 | V 242/500, ML 87/300 |
+| `basecheck-vendor_general-v1`, `basecheck-t10_pp0-v1`, `finalcheck-t10-v1` | Validation sampling checks (§12.3) | Py/non-Py 28.7/36.7, 32.7/38.0, 30.7/38.7 |
+| `official-rescore-v1` | Official-grader rescore, partial (§12.2) | 157/500 Verified |
+| `heldout-ml-v1-t10-base` | Held-out at T 1.0, base, partial (§12.6) | 22/293 graded |
 | `heldout-ml-v1-evalscope-rl-v8-u5`, `heldout-ml-v1-evalscope-base` | Held-out, EvalScope | 39/293 (raw), 19/293 |
 | `heldout-ml-v1-openhands`, `heldout-smoke`, `heldout-evalscope-check` | Abandoned OpenHands run; smoke; grader gold/no-fix | |
 | `val-base-scrubbed`, `val-base-nonpy-v1` | Base, full validation | 87/306, 194/525 |
