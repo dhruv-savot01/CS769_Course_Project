@@ -12,6 +12,8 @@
 
 ## 0. Summary
 
+> **Correction, 2026-11-23 (test run #6, §12.3).** The headline gain below (+21.8 Verified, +22.3 Multilingual) is measured against base at T 0.6, the model card's coding setting. In this bash-only harness base loops at T 0.6. Run at **T 1.0** (top-p 0.95, top-k 20, no penalty) with everything else identical, base scores **251/500 = 50.2% on Verified and 103/300 = 34.3% on Multilingual**. Against that baseline the final model gains **+4.4 points on Verified (+0.6 to +8.4)** and **+3.3 on Multilingual (−2.0 to +8.7)**. RL v7 update 25 gains +1.6 (−2.4 to +5.6) and +2.3 (−3.0 to +7.7). About 80% of the headline gain was therefore a sampling effect: base stops looping at higher temperature. What RL adds over the best base setting found is a small Verified gain, a non-significant Multilingual gain, and a model that works at T 0.6, where base fails. The held-out (+6.8) and ProMax comparisons also used base at T 0.6 and are subject to the same caveat.
+
 **Final model: RL v8 update 5** (`/home/cs769_dhruv/runs/rl-v8/kept/update_5`, a link into `rl-v8/update_5/policy`). It is base Qwen3.5-4B after:
 - **26 single Adam steps of RL v7** (updates 0–25; `kept/update_N` is the policy *after* training on update N's rollouts, so update 25 = 26 steps);
 - **6 more steps of RL v8** (updates 0–5) on a harder "stage-2" task pool screened with update 25.
@@ -1577,7 +1579,18 @@ Still open after this section: the teacher confound (RL v7b never ran, now queue
   - Under the decision rule fixed in advance, the presence-penalty setting does **not** come within about 5 points of update 25 on both sets, so it gets no test run.
   - **T 1.0 with no penalty helps base more than the penalty does:** +6.4 on Python and +4.3 on non-Python over T 0.6. Step-limit runs fall from 37 to 6 on Python. Higher temperature alone breaks most loops.
   - RL v8 update 5 still leads it by +4.0 on Python (inside the ±5-point noise) and +8.0 on non-Python. RL v7 update 25 leads by +3.3 and +2.7, both inside noise.
-  - **This setting meets the decision rule fixed in advance:** it is within about 5 points of update 25 on both sets. So base gets a test run on Verified and Multilingual at T 1.0, top-p 0.95, top-k 20, no penalty, after sign-off from Dhruv and the teammate. Until that run exists, the headline gain is a gain over base at T 0.6, the card's coding setting, and validation suggests base at T 1.0 would narrow it. How much is unknown: on validation the final model's lead over base at T 0.6 was +10.4 / +12.3, about half its test-suite lead.
+  - **This setting meets the decision rule fixed in advance:** it is within about 5 points of update 25 on both sets. So base got a test run at T 1.0, top-p 0.95, top-k 20, no penalty (Dhruv, 2026-11-23: "first complete the T=1 for the whole 800 tasks"; teammate sign-off not recorded).
+- **Test run #6** (`test-v4-base-t10`, `configs/test_v4_base_t10.json`; identical to runs #1, #2 and #5 except temperature and scheduler pacing; same image digests; finished 2026-11-23 02:08 UTC, all 800 graded, 0 crashed). It stopped three times on low Docker disk on ip-10-0-129-167 and was resumed with `--retry-crashed`, so only unfinished jobs were rerun. Paired bootstrap over tasks, 10,000 resamples, seed 0:
+
+  | Suite | Base T 0.6 (run #1) | **Base T 1.0 (run #6)** | RL v7 u25 | RL v8 u5 (final) | Final − base T 1.0 | u25 − base T 1.0 | Base T 1.0 − base T 0.6 |
+  |---|---|---|---|---|---|---|---|
+  | Verified | 164 (32.8%) | **251 (50.2%)** | 259 (51.8%) | 273 (54.6%) | **+4.4 (+0.6 to +8.4)** | +1.6 (−2.4 to +5.6) | +17.4 (+13.0 to +21.8) |
+  | Multilingual | 46 (15.3%) | **103 (34.3%)** | 110 (36.7%) | 113 (37.7%) | **+3.3 (−2.0 to +8.7)** | +2.3 (−3.0 to +7.7) | +19.0 (+13.7 to +24.3) |
+
+  - Final vs base T 1.0, tasks solved by both / final only / base only: Verified 213 / 60 / 38; Multilingual 75 / 38 / 28.
+  - Behaviour: empty patches 124 → 26 → 3 on Verified (base T 0.6 → base T 1.0 → final) and 80 → 30 → 5 on Multilingual. Step-limit runs 89 → 18 → 7 and 66 → 22 → 13.
+  - **Reading:** most of the headline gain came from base looping at T 0.6. Temperature alone removes most of the loops and recovers +17 to +19 points. Over base at its better setting, RL gives +4.4 on Verified, with a CI just above zero, and +3.3 on Multilingual, inside noise. RL's remaining contributions are reliability at low temperature (empty patches and step-limit runs fall further) and that small Verified gain.
+  - Not yet measured: the final model at T 1.0. If it also improves, the fair comparison is each model at its own best setting.
   - **Incident:** the rescore and this check together filled the node's Docker disk (1 GB free at 21:33 IST). That crashed 27 of this setting's jobs and every job of the T 1.0 setting before it started. The crashed jobs were rerun (`--retry-crashed`) with only the Docker thresholds lowered (`configs/validation_*_lowdisk.json`). With Dhruv's approval, five unused public images belonging to other users were deleted to free space (`lmsysorg/sglang:latest`, `vllm/vllm-openai:v0.18.0`, `python:latest/3.11/3.10`). Their digests are logged in `/home/cs769_dhruv/runs/deleted_shared_images_ip-10-0-129-167_20261122.txt` for restore.
 
 ### 12.4 Future-history and network audit of the test runs (objection 2)
