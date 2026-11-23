@@ -17,9 +17,13 @@ log "test run 7 done"
 
 serve() {  # $1 model path, $2 stop file
   for f in $H/final-STOP_SERVING $H/heldout-*-STOP_SERVING; do touch $f; done   # end any serving step we started
-  sleep 60; rm -f $2
+  # wait until every GPU has released its memory (a fixed 60 s was not enough on 2026-11-23)
+  until [ "$(srun --overlap --jobid $SERVE -N1 -n1 nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits | awk '$1>2000' | wc -l)" = 0 ]; do sleep 20; done
+  rm -f $2
   nohup srun --overlap --jobid $SERVE -N1 -n1 bash -c "MODEL=$1 STOP=$2 bash $R/scripts/serve_model.sbatch" >> /fsx/dhruv.savot/CS769_Runs/logs/serve-heldout-$SERVE.log 2>&1 &
-  until curl -sf -m 10 $URL/models | grep -q "\"root\":\"$1\""; do sleep 20; done
+  until curl -sf -m 10 $URL/models | grep -q "\"root\":\"$1\""; do
+    tail -1 /fsx/dhruv.savot/CS769_Runs/logs/serve-heldout-$SERVE.log | grep -q "not starting" && { log "serving $1 refused to start"; exit 1; }
+    sleep 20; done
   log "serving $1"
 }
 
