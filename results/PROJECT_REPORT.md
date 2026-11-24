@@ -1685,6 +1685,43 @@ Still open after this section: the teacher confound (RL v7b never ran, now queue
   - The first held-out serving switch started before the GPUs had freed and stalled ~20 minutes; fixed in the script.
 - **Cleanup at stop:** our labelled containers and the images our own runs pulled (per their `pulled_images.txt` / `images.txt`) were removed from ip-10-0-129-167, plus one unlabelled Multi-SWE-bench grading container for our task `cli__cli-8459` started inside our job. An unrelated `nix_swe` container was left alone.
 
+### 12.7 Token cost per task (2026-11-24, reporting only)
+- **Request:** Dhruv, 2026-11-24, asked for the average number of tokens the model takes to answer, for each model and temperature, and for a 27B model.
+- **Method** (`evals/token_usage.py`): EvalScope's per-task `agent_trace.total_usage` from test runs #1, #5, #6 and #7. All 800 tasks per run have usage, and outcomes come from each run's graded `result.json`.
+  - **Output tokens** are everything the model generated over the whole run, summed across turns: thinking, bash commands and the final patch. Thinking is counted inside that total and is also shown separately.
+  - **Final context** is the length of the conversation at the last turn that records usage (some base T 0.6 runs record none on their final turn).
+  - **Input summed** adds each turn's prompt, so it counts the growing conversation once per turn.
+  - Like §12.4, this only counts tokens in test trajectories. Nothing from it feeds training, prompts, the harness or checkpoint choice.
+- **Solved tasks:** means, with medians in brackets.
+
+  | Run | Verified n | Output tokens | Thinking | Steps | Final context | Input summed | Multilingual n | Output tokens | Thinking | Steps | Final context | Input summed |
+  |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+  | Base, T 0.6 (run #1) | 164 | 20,905 (12,102) | 9,712 | 68.0 | 37.9k | 1.73M | 46 | 22,990 (9,930) | 14,487 | 66.6 | 35.8k | 1.72M |
+  | Base, T 1.0 (run #6) | 251 | 23,141 (17,452) | 9,247 | 82.6 | 49.1k | 2.71M | 103 | 23,745 (17,789) | 10,924 | 91.2 | 54.1k | 3.40M |
+  | **Final (RL v8 u5), T 0.6 (run #5)** | 273 | **20,715** (15,880) | 7,028 | 77.2 | 46.5k | 2.45M | 113 | **22,403** (16,298) | 10,152 | 83.7 | 52.3k | 3.06M |
+  | Final (RL v8 u5), T 1.0 (run #7) | 242 | 26,429 (21,038) | 10,100 | 87.5 | 53.7k | 3.05M | 87 | 26,568 (20,230) | 13,266 | 92.8 | 58.7k | 3.68M |
+
+- **All tasks** (500 Verified, 300 Multilingual; failures included):
+
+  | Run | Verified output | Thinking | Steps | Final context | Input summed | Multilingual output | Thinking | Steps | Final context | Input summed |
+  |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+  | Base, T 0.6 (run #1) | **56,880** (22,877) | 37,975 | 108.5 | 60.7k | 4.75M | **70,384** (46,658) | 52,218 | 119.7 | 66.5k | 5.58M |
+  | Base, T 1.0 (run #6) | 31,938 (25,390) | 13,047 | 105.1 | 63.8k | 4.50M | 35,151 (28,004) | 18,019 | 120.1 | 74.2k | 6.01M |
+  | Final, T 0.6 (run #5) | 26,568 (19,512) | 9,882 | 90.9 | 56.6k | 3.51M | 33,905 (23,714) | 17,605 | 109.6 | 71.3k | 5.40M |
+  | Final, T 1.0 (run #7) | 36,537 (31,578) | 14,556 | 112.4 | 70.8k | 5.24M | 42,506 (42,021) | 21,792 | 135.0 | 89.5k | 7.84M |
+
+- **Comparison point: Qwen3.8-27B.** We never ran a 27B model as an agent. The closest data is the 14,781 resolved Qwen3.8-27B traces in SFT v2's data (`/home/cs769_dhruv/runs/data/sft_v2_resolved`, from `nvidia/Open-SWE-Traces@4fa4c2a`, §6.3).
+  - Counted as the trace's own trained tokens (`train_positions`) under the Qwen3.5-4B tokenizer, with turns as contiguous runs of those tokens.
+  - Result: **23,222 output tokens on average (median 20,116), 36.4 turns (median 33), final context 44.6k (median 40.7k).**
+  - By language (mean output tokens): Python 23,015 (n=7,500), Go 22,406 (3,026), JS 23,050 (1,753), TS 23,727 (1,348), Java 26,052 (530), PHP 25,740 (329), Rust 27,606 (277), C 28,009 (17).
+  - **Not like for like:** different tasks (public training repos, not the test suites), a different harness (mini-swe-agent, also one `bash` tool and the same submit command), and only traces up to 100k tokens (the build dropped 1,194 longer ones), so the mean is biased low. The traces record no wall-clock time.
+- **Reading:**
+  - **On solved tasks, every setting costs about 21–27k output tokens.** The final model at T 0.6 is the cheapest per solved task on both suites, but only by about 2,400 tokens on Verified (−10%) and 1,300 on Multilingual (−6%) against base at T 1.0.
+  - **The difference between settings is in failed runs.** Base at T 0.6 averages 57k and 70k output tokens per task over all tasks, about twice any other setting, and two thirds to three quarters of that is thinking. This is the looping behind its low score (§12.3).
+  - **Base at T 0.6 solves its tasks fastest** (median 12.1k and 9.9k tokens, about 67 steps) because it only solves the easier ones.
+  - **The final model at T 1.0 costs more than at T 0.6** on every measure (+28% / +19% output tokens per solved task, +10 and +9 steps), matching its lower score (§12.3).
+  - **The 27B uses as many tokens as our 4B, in about half the steps**: roughly 640 output tokens per turn against roughly 270 for the final model. Fewer turns means far less input processed per task.
+
 ## Appendix A. Run directory index (`/home/cs769_dhruv/runs/` unless noted)
 | Directory | Content | Key number |
 |---|---|---|
@@ -1816,6 +1853,7 @@ Still open after this section: the teacher confound (RL v7b never ran, now queue
 | `evals/baseline.py` | Scheduler for every evaluation, validation, screening and rollout run; manifests; adaptive concurrency |
 | `evals/run_evalscope_task.py` | One EvalScope task (incl. `tolerate_vanishing_images`) |
 | `evals/summarize.py`, `evals/paired_bootstrap.py`, `evals/pass_at_k.py`, `evals/failure_modes.py` | Scoring over full denominators; paired CIs; pass@k; failure classes |
+| `evals/token_usage.py` | Token cost per task for an evaluation run or SFT shard (§12.7) |
 | `evals/grade_patch.py`, `swe_gym.py`, `swe_smith.py`, `grade_smith.py`, `swe_image.py`, `grade_image_task.py`, `rebench_parsers.py` | Graders and adapters (SWE-Gym, SWE-smith, image tasks: SWE-rebench-V2, MEnvData, R2E, ProMax, Multi-SWE-bench, SWE-bench Pro) |
 | `evals/check_tasks.py`, `check_smith.py`, `check_image_tasks.py` | Gold/no-fix grader checks |
 | `evals/scrub_git.sh`, `scrub_image.sh`, `prepare_image.sh`, `smith_prepare.sh` | Sandbox preparation (future-history scrub) |
