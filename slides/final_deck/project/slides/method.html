@@ -1,0 +1,15 @@
+<section id="method">
+<div class="hdr"><h2>Method: leave-one-out policy gradient</h2></div>
+<div class="ftr"><div class="who"><p class="fp">Dhruv Savot, Kiara Thapar, IIT Bombay</p></div><div class="ttl"><p class="fp">CS769: Long-Horizon RL for a 4B Coding Agent</p><div class="pg"></div></div></div>
+<p class="note">Advantage of rollout i in a group of G rollouts of one task:</p>
+<div class="eqn" style="margin-top:8px"><p class="eq">Aᵢ = rᵢ − mean{ rⱼ : j ≠ i }</p><p class="no">(1)</p></div>
+<p class="note" style="margin-top:20px">Loss over the update’s N tokens, with a teacher bonus on failed runs:</p>
+<div class="eqn" style="margin-top:8px"><p class="eq">L(θ) = −(1/N) Σₜ wₜ log π(aₜ | sₜ; θ)</p><p class="no">(2)</p></div>
+<div class="eqn" style="margin-top:8px"><p class="eq">wₜ = Aᵢ + λ · clip( log μ(aₜ | sₜ) − log π(aₜ | sₜ; θ), −3, 3 )</p><p class="no">(3)</p></div>
+<p class="note" style="margin-top:8px">μ is the teacher, Qwen3.6-27B; λ = 0.25.</p>
+<div class="cards" style="margin-top:36px">
+<div class="card"><div class="ch"><h3>Binary reward</h3></div><div class="cb"><p class="ct">Resolved or not. Step-limit hits count as failures.</p></div></div>
+<div class="card"><div class="ch"><h3>Loop gate</h3></div><div class="cb"><p class="ct">4 identical commands: reward 0, run cut, negative weight on loop tokens.</p></div></div>
+<div class="card"><div class="ch"><h3>Optimiser</h3></div><div class="cb"><p class="ct">Adam, LR 1e-6, grad clip 1.0, 1 step per update.</p></div></div>
+</div>
+</section>

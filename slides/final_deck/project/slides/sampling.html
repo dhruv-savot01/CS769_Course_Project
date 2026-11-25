@@ -1,0 +1,16 @@
+<section id="sampling">
+<div class="hdr"><h2>Most of the gain over base at T 0.6 was sampling</h2></div>
+<div class="ftr"><div class="who"><p class="fp">Dhruv Savot, Kiara Thapar, IIT Bombay</p></div><div class="ttl"><p class="fp">CS769: Long-Horizon RL for a 4B Coding Agent</p><div class="pg"></div></div></div>
+<table>
+<tr class="th"><th style="width:28%">Test suite, resolved</th><th style="width:18%">Verified, T 0.6</th><th style="width:18%">Verified, T 1.0</th><th style="width:18%">Multilingual, T 0.6</th><th>Multilingual, T 1.0</th></tr>
+<tr><td>Base Qwen3.5-4B</td><td>32.8%</td><td>50.2% (best)</td><td>15.3%</td><td>34.3% (best)</td></tr>
+<tr class="alt"><td>Final (RL v8 u5)</td><td>54.6% (best)</td><td>48.4%</td><td>37.7% (best)</td><td>29.0%</td></tr>
+</table>
+<div class="cards" style="margin-top:48px">
+<div class="card"><div class="cb"><p class="cn">+17.4 / +19.0</p><p class="ct">Base gains from T 1.0 alone: it stops looping</p></div></div>
+<div class="card"><div class="cb"><p class="cn" style="color:#C0392B">−6.2 / −8.7</p><p class="ct">The final model loses at T 1.0, so each model has its own best setting</p></div></div>
+<div class="card"><div class="cb"><p class="cn" style="color:#C8701E">+4.4 / +3.3</p><p class="ct">Best vs best: final at T 0.6 against base at T 1.0</p></div></div>
+</div>
+<p class="cap" style="margin-top:28px">Test runs #1, #5, #6 and #7; identical except temperature. Verified / Multilingual, points.</p>
+<aside>Runs 6 and 7 were done after the course, at Dhruv's request, because base at T 1.0 came within about 5 points of update 25 on validation. The same pattern held on validation: base is best at T 1.0, the final model at T 0.6.</aside>
+</section>

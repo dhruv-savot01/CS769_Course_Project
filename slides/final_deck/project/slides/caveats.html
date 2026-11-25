@@ -1,0 +1,13 @@
+<section id="caveats">
+<div class="hdr"><h2>Backup: selection and test-run caveats</h2></div>
+<div class="ftr"><div class="who"><p class="fp">Dhruv Savot, Kiara Thapar, IIT Bombay</p></div><div class="ttl"><p class="fp">CS769: Long-Horizon RL for a 4B Coding Agent</p><div class="pg"></div></div></div>
+<ul class="s">
+<li>7 logged test-suite runs team-wide: base, u25, two ProMax, final, then base at T 1.0 and final at T 1.0 after the course</li>
+<li>Final model picked by Dhruv on 50-task validation before its test run; overrode the written rule (CI above zero vs u25)</li>
+<li>u25 had been tested before continuing, so a mild sequential use of test results exists; final vs u25 is within noise</li>
+<li>Runs #6–#7 changed only the temperature; base is best at T 1.0, the final model at T 0.6</li>
+<li>ProMax (170): base 14.7%, u25 16.5% (+1.8, CI −2.4 to +5.9), no gain; base at T 0.6 only</li>
+<li>Held-out SWE-bench Pro at 0 for both; new graders validated on one task each</li>
+<li>No ablations: loop gate and teacher effects not isolated</li>
+</ul>
+</section>

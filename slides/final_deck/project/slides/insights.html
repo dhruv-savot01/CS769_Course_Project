@@ -1,0 +1,13 @@
+<section id="insights">
+<div class="hdr"><h2>Key insights</h2></div>
+<div class="ftr"><div class="who"><p class="fp">Dhruv Savot, Kiara Thapar, IIT Bombay</p></div><div class="ttl"><p class="fp">CS769: Long-Horizon RL for a 4B Coding Agent</p><div class="pg"></div></div></div>
+<div class="cards">
+<div class="card"><div class="ch warm"><h3>Why T 1.0 failed in training</h3></div><div class="cb"><p class="ct">Sampling hot hides the loops that dominate evaluation at T 0.6, so the policy never saw or penalised them.</p></div></div>
+<div class="card"><div class="ch"><h3>Why v7 worked</h3></div><div class="cb"><p class="ct">Same sampler and 250-step budget as evaluation. Loops get reward 0 and are cut. The policy learns to finish.</p></div></div>
+</div>
+<ul class="b" style="margin-top:48px">
+<li>Gain is mostly behavioural: empty patches 124 → 3 on Verified</li>
+<li>But base at T 1.0 also stops most loops (124 → 26), so most of the gain over base at T 0.6 was sampling</li>
+<li>Only 32 optimiser steps in total; capability gain is small, behaviour gain is large</li>
+</ul>
+</section>

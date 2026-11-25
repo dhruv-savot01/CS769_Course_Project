@@ -1,0 +1,16 @@
+<section id="runs">
+<div class="hdr"><h2>Backup: all RL runs</h2></div>
+<div class="ftr"><div class="who"><p class="fp">Dhruv Savot, Kiara Thapar, IIT Bombay</p></div><div class="ttl"><p class="fp">CS769: Long-Horizon RL for a 4B Coding Agent</p><div class="pg"></div></div></div>
+<table>
+<tr class="th"><th style="width:14%">Run</th><th style="width:38%">Change</th><th>Result on validation</th></tr>
+<tr><td>RL v2</td><td>T 1.0, 100 steps</td><td>No gain</td></tr>
+<tr class="alt"><td>RL v3</td><td>LR 3e-6, adaptive steps</td><td>Outage, no gain</td></tr>
+<tr><td>RL v4</td><td>Mask step-limit runs</td><td>Looping</td></tr>
+<tr class="alt"><td>RL v5</td><td>OPD 0.5, T 1.0</td><td>−4.0 / −3.3 vs base</td></tr>
+<tr class="hi"><td>RL v7</td><td>T 0.6, loop gate, OPD 0.25</td><td>u25: +9.7 / +7.0 vs base</td></tr>
+<tr class="alt"><td>RL v8</td><td>Stage-2 pool, from u25</td><td>u5: +0.7 / +5.3 vs u25 (final model)</td></tr>
+<tr><td>RL v9</td><td>PPO minibatches, partial credit 0.5</td><td>Drift, stopped; partial fixes +6.8 per 100 vs u25</td></tr>
+<tr class="alt"><td>RL v10</td><td>T 1.0, −1 for invalid</td><td>−4.7 / −0.7 vs u25</td></tr>
+</table>
+<p class="cap" style="margin-top:24px">Validation deltas in points, Python / non-Python, 50 tasks × 3 runs.</p>
+</section>

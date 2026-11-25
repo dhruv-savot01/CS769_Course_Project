@@ -1,0 +1,17 @@
+<section id="tried">
+<div class="hdr"><h2>What we tried, and what failed</h2></div>
+<div class="ftr"><div class="who"><p class="fp">Dhruv Savot, Kiara Thapar, IIT Bombay</p></div><div class="ttl"><p class="fp">CS769: Long-Horizon RL for a 4B Coding Agent</p><div class="pg"></div></div></div>
+<table>
+<tr class="th"><th style="width:52%">Approach</th><th>Outcome on validation</th></tr>
+<tr><td>SFT on teacher traces (4 attempts)</td><td>Worse than base; model loops more</td></tr>
+<tr class="alt"><td>Rejection-sampling SFT on own wins</td><td>34/150 vs base’s 42/150</td></tr>
+<tr><td>RL at T 1.0, 100-step limit (v2)</td><td>No gain; taught early wrong submits</td></tr>
+<tr class="alt"><td>RL masking step-limit runs (v4)</td><td>Collapsed into loops</td></tr>
+<tr class="hi"><td>RL at T 0.6 + loop gate + teacher (v7)</td><td>+9.7 / +7.0 pts over base</td></tr>
+<tr class="alt"><td>Stage-2 RL on harder pool (v8)</td><td>Final model; within noise of v7</td></tr>
+<tr><td>PPO minibatches + partial credit (v9)</td><td>More partial fixes, no more full solves; drift</td></tr>
+<tr class="alt"><td>Matched temperature, −1 for invalid, T 1.0 (v10)</td><td>No gain in 11 updates (−4.7 / −0.7 vs v7)</td></tr>
+</table>
+<p class="cap" style="margin-top:24px">Validation, 50 tasks × 3 runs, Python / non-Python; noise about ±5 pts. Full list in backup.</p>
+<aside>The highlighted row is the run that worked. v9 and v10 are new rows: v9 is the partial-credit run discussed on the lesson slide.</aside>
+</section>

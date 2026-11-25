@@ -1,0 +1,16 @@
+<section id="data">
+<div class="hdr"><h2>Data: public tasks, no overlap with test repos</h2></div>
+<div class="ftr"><div class="who"><p class="fp">Dhruv Savot, Kiara Thapar, IIT Bombay</p></div><div class="ttl"><p class="fp">CS769: Long-Horizon RL for a 4B Coding Agent</p><div class="pg"></div></div></div>
+<table>
+<tr class="th"><th style="width:25%">Source</th><th style="width:37%">Use</th><th>Notes</th></tr>
+<tr><td>R2E-Gym</td><td>RL pool (225 tasks)</td><td>Python; base solves 1–2 of 2</td></tr>
+<tr class="alt"><td>SWE-smith (Java, Go)</td><td>RL pool (79 tasks)</td><td>Filtered against test repos</td></tr>
+<tr><td>SWE-rebench</td><td>RL pool (2 tasks)</td><td>Python</td></tr>
+<tr class="alt"><td>SWE-Gym, others</td><td>Validation (Python 102, non-Python 175)</td><td>Held-out repos; 50-task subsets for selection</td></tr>
+<tr><td>Qwen3.6-27B</td><td>Teacher signal</td><td>On-policy distillation on failed runs only</td></tr>
+</table>
+<p class="cap" style="margin-top:24px">Tasks are screened with pass@k so each has a mixed outcome.</p>
+<ul class="b" style="margin-top:28px">
+<li>Stage 2: 190 tasks the first policy solves only sometimes (Python 95, Rust 33, JS 28, Java 21, Go 10, TS 3)</li>
+</ul>
+</section>

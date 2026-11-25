@@ -1,0 +1,28 @@
+<section id="partial">
+<div class="hdr"><h2>Lesson: validate what you reward</h2></div>
+<div class="ftr"><div class="who"><p class="fp">Dhruv Savot, Kiara Thapar, IIT Bombay</p></div><div class="ttl"><p class="fp">CS769: Long-Horizon RL for a 4B Coding Agent</p><div class="pg"></div></div></div>
+<div class="cols" style="gap:56px">
+<div class="col stack" style="width:600px;gap:28px">
+<p class="lead">RL v9 was rewarded with test-level partial credit (up to 0.5 for a partial fix), but validation scored only full solves. It could not see what the reward was optimising.</p>
+<ul class="s">
+<li>Partial fixes rose: +6.8 per 100 rollouts above update 25 (binary RL v8: within ±1.2)</li>
+<li>Full solves did not fall beyond noise until the KL drift at updates 13–14</li>
+<li>Binary RL v10 at T 1.0 shifted more: not unique to partial credit</li>
+</ul>
+</div>
+<div class="col grow">
+<table style="font-size:26px">
+<tr class="th"><th style="width:27%">RL run, updates</th><th style="width:27%">Reward</th><th style="width:23%">Full fixes vs u25</th><th>Partial fixes vs u25</th></tr>
+<tr><td>v8, u0–4</td><td>binary</td><td>+2.5</td><td>−0.5</td></tr>
+<tr class="alt"><td>v8, u5–10</td><td>binary</td><td>−1.5</td><td>+1.2</td></tr>
+<tr><td>v9, u0–4</td><td>partial, cap 0.5</td><td>−9.2</td><td>+0.6</td></tr>
+<tr class="alt"><td>v9, u5–9</td><td>partial, cap 0.5</td><td>+0.7</td><td>+2.5</td></tr>
+<tr class="hi"><td>v9, u10–14</td><td>partial, cap 0.5</td><td>−8.5</td><td>+6.8</td></tr>
+<tr class="alt"><td>v10, u9–14</td><td>binary, T 1.0</td><td>−17.8</td><td>+11.2</td></tr>
+</table>
+<p class="cap" style="margin-top:20px">Training rollouts per 100, against update 25’s own screening rate on the same tasks (controls for which 16 tasks each update drew). Noise near update 25: about ±9 full, ±4 partial.</p>
+<p class="lead" style="margin-top:28px"><b>Rule:</b> with a shaped reward, validate on it and on binary resolution; choose checkpoints on binary.</p>
+</div>
+</div>
+<aside>Added 2026-11-25. Raw counts made this look like partial credit traded full solves for partial ones (81 down to 32 full solves). Controlling for task mix, only the partial side holds; most of the fall in full solves was which tasks were drawn, plus the last two drifting updates. Source: evals/partial_credit_outcomes.py, report section 7.10.</aside>
+</section>

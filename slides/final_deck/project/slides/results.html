@@ -1,0 +1,36 @@
+<section id="results">
+<div class="hdr"><h2>Results: gain over base at its best setting</h2></div>
+<div class="ftr"><div class="who"><p class="fp">Dhruv Savot, Kiara Thapar, IIT Bombay</p></div><div class="ttl"><p class="fp">CS769: Long-Horizon RL for a 4B Coding Agent</p><div class="pg"></div></div></div>
+<div class="cols">
+<div class="chart" style="width:1060px">
+<p class="ttl2">Resolved rate, EvalScope bash-only, 250 steps (%)</p>
+<div class="plot">
+<div class="grp"><div class="bars">
+<div class="bar"><p class="v">32.8</p><div class="r c0" style="height:230px"></div></div>
+<div class="bar"><p class="v">50.2</p><div class="r c1" style="height:351px"></div></div>
+<div class="bar"><p class="v">51.8</p><div class="r c2" style="height:363px"></div></div>
+<div class="bar"><p class="v">54.6</p><div class="r c3" style="height:382px"></div></div>
+</div><p class="gl">SWE-bench Verified</p></div>
+<div class="grp"><div class="bars">
+<div class="bar"><p class="v">15.3</p><div class="r c0" style="height:107px"></div></div>
+<div class="bar"><p class="v">34.3</p><div class="r c1" style="height:240px"></div></div>
+<div class="bar"><p class="v">36.7</p><div class="r c2" style="height:257px"></div></div>
+<div class="bar"><p class="v">37.7</p><div class="r c3" style="height:264px"></div></div>
+</div><p class="gl">Multilingual</p></div>
+</div>
+<div class="legend">
+<div class="k"><div class="sw c0"></div><p class="kl">Base, T 0.6</p></div>
+<div class="k"><div class="sw c1"></div><p class="kl">Base, T 1.0 (its best)</p></div>
+<div class="k"><div class="sw c2"></div><p class="kl">RL v7 update 25, T 0.6</p></div>
+<div class="k"><div class="sw c3"></div><p class="kl">RL v8 update 5 (final), T 0.6</p></div>
+</div>
+<p class="cap" style="margin-top:16px">Paired bootstrap 95% CI over tasks. Full denominators: 500 and 300.</p>
+</div>
+<div class="col grow stack" style="gap:28px">
+<div class="stat"><p class="n blue">+4.4</p><p class="l">Verified vs base at T 1.0, 95% CI +0.6 to +8.4</p></div>
+<div class="stat"><p class="n orange">+3.3</p><p class="l">Multilingual vs base at T 1.0, 95% CI −2.0 to +8.7 (inside noise)</p></div>
+<p class="note">Against base at T 0.6, the comparison fixed in advance: +21.8 and +22.3.</p>
+</div>
+</div>
+<aside>The headline is now each model at its best setting: the final model at T 0.6 against base at T 1.0 (test run 6). The original +21.8 / +22.3 was against base at T 0.6, the model card's coding setting, where base loops in this harness.</aside>
+</section>

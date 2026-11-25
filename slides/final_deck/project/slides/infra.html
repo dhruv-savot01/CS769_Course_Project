@@ -1,0 +1,11 @@
+<section id="infra">
+<div class="hdr"><h2>Backup: infrastructure</h2></div>
+<div class="ftr"><div class="who"><p class="fp">Dhruv Savot, Kiara Thapar, IIT Bombay</p></div><div class="ttl"><p class="fp">CS769: Long-Horizon RL for a 4B Coding Agent</p><div class="pg"></div></div></div>
+<ul class="b">
+<li>Slurm gives whole 8×H100 nodes; limit later cut to 1 node; work ran through a queue on held nodes</li>
+<li>vLLM 0.30.0 serves the policy (qwen3_coder tool parser); learner on a separate node</li>
+<li>Docker images per node, shared 500 GB disks; Docker Hub 200 pulls per hour</li>
+<li>Lost time: node cancellations, root-held GPUs, full disks</li>
+<li>EvalScope drops crashed samples; we rescore over full denominators</li>
+</ul>
+</section>

@@ -1,0 +1,38 @@
+<section id="validation">
+<div class="hdr"><h2>Validation: gains appear by update 25</h2></div>
+<div class="ftr"><div class="who"><p class="fp">Dhruv Savot, Kiara Thapar, IIT Bombay</p></div><div class="ttl"><p class="fp">CS769: Long-Horizon RL for a 4B Coding Agent</p><div class="pg"></div></div></div>
+<div class="cols">
+<div class="chart" style="width:1060px">
+<p class="ttl2">Resolved rate on held-out validation (%)</p>
+<div class="plot">
+<div class="grp"><div class="bars">
+<div class="bar"><p class="v">26.3</p><div class="r c0" style="height:210px"></div></div>
+<div class="bar"><p class="v">32.7</p><div class="r c1" style="height:262px"></div></div>
+<div class="bar"><p class="v">36.0</p><div class="r c2" style="height:288px"></div></div>
+<div class="bar"><p class="v">36.7</p><div class="r c3" style="height:294px"></div></div>
+</div><p class="gl">Python</p></div>
+<div class="grp"><div class="bars">
+<div class="bar"><p class="v">33.7</p><div class="r c0" style="height:270px"></div></div>
+<div class="bar"><p class="v">38.0</p><div class="r c1" style="height:304px"></div></div>
+<div class="bar"><p class="v">40.7</p><div class="r c2" style="height:326px"></div></div>
+<div class="bar"><p class="v">46.0</p><div class="r c3" style="height:368px"></div></div>
+</div><p class="gl">Non-Python</p></div>
+</div>
+<div class="legend">
+<div class="k"><div class="sw c0"></div><p class="kl">Base, T 0.6 (pooled)</p></div>
+<div class="k"><div class="sw c1"></div><p class="kl">Base, T 1.0 (post-course)</p></div>
+<div class="k"><div class="sw c2"></div><p class="kl">RL v7 update 25</p></div>
+<div class="k"><div class="sw c3"></div><p class="kl">RL v8 update 5 (final)</p></div>
+</div>
+<p class="note" style="margin-top:16px">50 tasks × 3 runs per set. Base at T 0.6 pooled over two runs (300 runs).</p>
+</div>
+<div class="col grow">
+<ul class="s">
+<li>Selection used validation only, never test</li>
+<li>v8 u5 vs u25: +0.7 and +5.3, not significant</li>
+<li>Noise is about ±5 pts, so we chose before running the test</li>
+<li>Checked after the course: base at T 1.0 closes most of the gap (32.7 and 38.0)</li>
+</ul>
+</div>
+</div>
+</section>

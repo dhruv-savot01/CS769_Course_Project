@@ -1,0 +1,18 @@
+<section id="pipeline">
+<div class="hdr"><h2>Pipeline</h2></div>
+<div class="ftr"><div class="who"><p class="fp">Dhruv Savot, Kiara Thapar, IIT Bombay</p></div><div class="ttl"><p class="fp">CS769: Long-Horizon RL for a 4B Coding Agent</p><div class="pg"></div></div></div>
+<div class="flow">
+<div class="box dk"><h3>Task pool</h3><p class="bt">Docker image per task, history scrubbed</p></div>
+<x-shape kind="arrow-right" class="arr" style="background:#D9822B"></x-shape>
+<div class="box"><h3>Rollouts</h3><p class="bt">vLLM serves the policy; 16 tasks × 8 runs, bash only</p></div>
+<x-shape kind="arrow-right" class="arr" style="background:#D9822B"></x-shape>
+<div class="box dk"><h3>Grading</h3><p class="bt">Fresh container, tests restored</p></div>
+<x-shape kind="arrow-right" class="arr" style="background:#D9822B"></x-shape>
+<div class="box"><h3>Learner</h3><p class="bt">One Adam step, weights pushed back</p></div>
+</div>
+<p class="note" style="margin-top:24px">Update N’s rollouts come from the policy produced by update N−1.</p>
+<ul class="b" style="margin-top:32px">
+<li>Training harness = evaluation harness: same prompt, same single bash tool, same submit protocol</li>
+<li>Sampling matches evaluation: T 0.6, top-p 0.95, top-k 20, 250 steps</li>
+</ul>
+</section>

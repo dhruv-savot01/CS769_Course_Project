@@ -1,0 +1,19 @@
+<section id="problem">
+<div class="hdr"><h2>The problem statement</h2></div>
+<div class="ftr"><div class="who"><p class="fp">Dhruv Savot, Kiara Thapar, IIT Bombay</p></div><div class="ttl"><p class="fp">CS769: Long-Horizon RL for a 4B Coding Agent</p><div class="pg"></div></div></div>
+<div class="cols">
+<div class="col grow">
+<ul class="b">
+<li>Task: given a GitHub issue and a repo in a Docker container, write a patch that makes the hidden tests pass</li>
+<li>Agent has one tool: bash, up to 250 steps, no planner, no retrieval, no memory</li>
+<li>Base Qwen3.5-4B fails mostly by behaviour: loops, runaway thinking, never submitting</li>
+<li>Goal: maximise gain over base in the same harness and budget; no comparison to other models</li>
+</ul>
+</div>
+<div class="col stack" style="width:620px">
+<div class="stat"><p class="n red">124/500</p><p class="l">Verified runs where base submits an empty patch (at T 0.6)</p></div>
+<div class="stat"><p class="n blue">32.8%</p><p class="l">Base on SWE-bench Verified at T 0.6 (15.3% on Multilingual). At T 1.0: 50.2% and 34.3%</p></div>
+</div>
+</div>
+<aside>The base numbers here are at T 0.6, the model card's coding setting and the comparison fixed in advance. After the course we found base does much better at T 1.0; the results slides compare against both.</aside>
+</section>

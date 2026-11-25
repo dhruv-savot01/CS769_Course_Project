@@ -1,0 +1,16 @@
+<section id="recipe">
+<div class="hdr"><h2>Backup: final model recipe</h2></div>
+<div class="ftr"><div class="who"><p class="fp">Dhruv Savot, Kiara Thapar, IIT Bombay</p></div><div class="ttl"><p class="fp">CS769: Long-Horizon RL for a 4B Coding Agent</p><div class="pg"></div></div></div>
+<table>
+<tr class="th"><th style="width:28%">Item</th><th>Value</th></tr>
+<tr><td>Start / total steps</td><td>Base @ 851bf6e; 26 steps RL v7 + 6 steps RL v8 = 32</td></tr>
+<tr class="alt"><td>Batch</td><td>16 tasks × 8 rollouts</td></tr>
+<tr><td>Sampling / budget</td><td>T 0.6, top-p 0.95, top-k 20; 250 steps; 1 h rollout cap</td></tr>
+<tr class="alt"><td>Reward</td><td>Binary, graded on a fresh container with tests restored</td></tr>
+<tr><td>Advantage</td><td>Leave-one-out mean, no std; token-mean loss</td></tr>
+<tr class="alt"><td>Teacher</td><td>Qwen3.6-27B, λ 0.25, clip ±3, failed runs only (idle in v8)</td></tr>
+<tr><td>Optimiser</td><td>Adam β = (0.9, 0.98), LR 1e-6, no weight decay, clip 1.0</td></tr>
+<tr class="alt"><td>Token window</td><td>First 48k tokens per segment</td></tr>
+</table>
+<p class="cap" style="margin-top:24px">From results/PROJECT_REPORT.md section 0.1.</p>
+</section>

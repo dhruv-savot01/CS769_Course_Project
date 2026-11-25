@@ -1,0 +1,30 @@
+<section id="heldout">
+<div class="hdr"><h2>Generalisation to unseen repos</h2></div>
+<div class="ftr"><div class="who"><p class="fp">Dhruv Savot, Kiara Thapar, IIT Bombay</p></div><div class="ttl"><p class="fp">CS769: Long-Horizon RL for a 4B Coding Agent</p><div class="pg"></div></div></div>
+<div class="cols">
+<div class="chart" style="width:1000px">
+<p class="ttl2">heldout_ml_v1: resolved per language (40 tasks each)</p>
+<div class="plot">
+<div class="grp"><div class="bars"><div class="bar"><p class="v">1</p><div class="r w56 c0" style="height:30px"></div></div><div class="bar"><p class="v">11</p><div class="r w56 c2" style="height:330px"></div></div></div><p class="gl">Rust</p></div>
+<div class="grp"><div class="bars"><div class="bar"><p class="v">9</p><div class="r w56 c0" style="height:270px"></div></div><div class="bar"><p class="v">10</p><div class="r w56 c2" style="height:300px"></div></div></div><p class="gl">Java</p></div>
+<div class="grp"><div class="bars"><div class="bar"><p class="v">5</p><div class="r w56 c0" style="height:150px"></div></div><div class="bar"><p class="v">7</p><div class="r w56 c2" style="height:210px"></div></div></div><p class="gl">TS</p></div>
+<div class="grp"><div class="bars"><div class="bar"><p class="v">1</p><div class="r w56 c0" style="height:30px"></div></div><div class="bar"><p class="v">4</p><div class="r w56 c2" style="height:120px"></div></div></div><p class="gl">C</p></div>
+<div class="grp"><div class="bars"><div class="bar"><p class="v">1</p><div class="r w56 c0" style="height:30px"></div></div><div class="bar"><p class="v">4</p><div class="r w56 c2" style="height:120px"></div></div></div><p class="gl">JS</p></div>
+<div class="grp"><div class="bars"><div class="bar"><p class="v">1</p><div class="r w56 c0" style="height:30px"></div></div><div class="bar"><p class="v">2</p><div class="r w56 c2" style="height:60px"></div></div></div><p class="gl">Go</p></div>
+</div>
+<div class="legend">
+<div class="k"><div class="sw c0"></div><p class="kl">Base, T 0.6</p></div>
+<div class="k"><div class="sw c2"></div><p class="kl">Final, RL v8 u5</p></div>
+</div>
+<p class="cap" style="margin-top:16px">New repos, same EvalScope harness. Harness transfer (OpenHands) not tested.</p>
+</div>
+<div class="col grow stack" style="gap:24px">
+<div class="stat"><p class="n blue">13.3%</p><p class="l">vs 6.5% base at T 0.6 on 293 new tasks: +6.8 pts (CI +3.1 to +10.6)</p></div>
+<ul class="s">
+<li>All from Multi-SWE-bench (+9.4); SWE-bench Pro is 0 for both</li>
+<li>Not measured against base at T 1.0: that run stopped at 22 of 293 tasks</li>
+<li>Grader checked on one task per type</li>
+</ul>
+</div>
+</div>
+</section>

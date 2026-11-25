@@ -1,0 +1,12 @@
+<section id="postcourse">
+<div class="hdr"><h2>Backup: post-course checks</h2></div>
+<div class="ftr"><div class="who"><p class="fp">Dhruv Savot, Kiara Thapar, IIT Bombay</p></div><div class="ttl"><p class="fp">CS769: Long-Horizon RL for a 4B Coding Agent</p><div class="pg"></div></div></div>
+<table>
+<tr class="th"><th style="width:36%">Check</th><th>Result</th></tr>
+<tr><td>Official SWE-bench grader, 157 of 500 Verified tasks (stopped early)</td><td>Final and base at T 1.0 get the same verdict as EvalScope on 157 of 157 tasks each</td></tr>
+<tr class="alt"><td>Future-history and network audit, 2,400 test trajectories</td><td>Dropping every flagged task moves the gain over base at T 0.6 by at most 1.5 pts</td></tr>
+<tr><td>Output tokens per solved Verified task</td><td>Base T 0.6: 20.9k; base T 1.0: 23.1k; final T 0.6: 20.7k; final T 1.0: 26.4k</td></tr>
+<tr class="alt"><td>Teacher ablation (RL v7b2)</td><td>Not run</td></tr>
+</table>
+<p class="cap" style="margin-top:24px">Reporting only: nothing here fed training, prompts or checkpoint choice. Report section 12.</p>
+</section>

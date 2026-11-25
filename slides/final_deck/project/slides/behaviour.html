@@ -1,0 +1,40 @@
+<section id="behaviour">
+<div class="hdr"><h2>The gain is mostly behavioural</h2></div>
+<div class="ftr"><div class="who"><p class="fp">Dhruv Savot, Kiara Thapar, IIT Bombay</p></div><div class="ttl"><p class="fp">CS769: Long-Horizon RL for a 4B Coding Agent</p><div class="pg"></div></div></div>
+<div class="cols">
+<div class="chart" style="width:1000px">
+<p class="ttl2">Empty patches (count)</p>
+<div class="plot">
+<div class="grp"><div class="bars">
+<div class="bar"><p class="v">124</p><div class="r cr" style="height:322px"></div></div>
+<div class="bar"><p class="v">26</p><div class="r c1" style="height:68px"></div></div>
+<div class="bar"><p class="v">3</p><div class="r c2" style="height:8px"></div></div>
+</div><p class="gl">Verified</p></div>
+<div class="grp"><div class="bars">
+<div class="bar"><p class="v">80</p><div class="r cr" style="height:208px"></div></div>
+<div class="bar"><p class="v">30</p><div class="r c1" style="height:78px"></div></div>
+<div class="bar"><p class="v">5</p><div class="r c2" style="height:13px"></div></div>
+</div><p class="gl">Multilingual</p></div>
+<div class="grp"><div class="bars">
+<div class="bar"><p class="v">143</p><div class="r cr" style="height:372px"></div></div>
+<div class="bar"><p class="v">n/a</p><div class="r" style="height:0px"></div></div>
+<div class="bar"><p class="v">32</p><div class="r c2" style="height:83px"></div></div>
+</div><p class="gl">Held-out</p></div>
+</div>
+<div class="legend">
+<div class="k"><div class="sw cr"></div><p class="kl">Base, T 0.6</p></div>
+<div class="k"><div class="sw c1"></div><p class="kl">Base, T 1.0</p></div>
+<div class="k"><div class="sw c2"></div><p class="kl">Final (RL v8 u5), T 0.6</p></div>
+</div>
+<p class="cap" style="margin-top:16px">Held-out base at T 1.0 was not measured (run stopped at 22 of 293 tasks).</p>
+</div>
+<div class="col grow">
+<ul class="s">
+<li>Base at T 1.0 drops most empty patches by sampling alone (124 → 26 on Verified)</li>
+<li>RL goes further (3) and works at T 0.6, where base loops</li>
+<li>Final vs base at T 1.0 on Verified: 60 tasks gained, 38 lost</li>
+<li>Languages with ~no training tasks (Ruby, PHP, C) gained as much as trained ones</li>
+</ul>
+</div>
+</div>
+</section>

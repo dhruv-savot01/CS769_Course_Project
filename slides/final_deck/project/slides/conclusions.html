@@ -1,0 +1,10 @@
+<section id="conclusions">
+<div class="hdr"><h2>Conclusions</h2></div>
+<div class="ftr"><div class="who"><p class="fp">Dhruv Savot, Kiara Thapar, IIT Bombay</p></div><div class="ttl"><p class="fp">CS769: Long-Horizon RL for a 4B Coding Agent</p><div class="pg"></div></div></div>
+<div class="stack" style="gap:24px">
+<div class="row"><div class="ch"><h3>Result</h3></div><div class="cb"><p class="ct">+4.4 on Verified (CI +0.6 to +8.4) and +3.3 on Multilingual (inside noise) over base at its best setting. Against base at T 0.6: +21.8 and +22.3, about 80% of it sampling.</p></div></div>
+<div class="row"><div class="ch"><h3>Why</h3></div><div class="cb"><p class="ct">Training with the evaluation sampler and step budget exposed and penalised looping, so the model works at T 0.6, where base loops.</p></div></div>
+<div class="row"><div class="ch warm"><h3>Limits</h3></div><div class="cb"><p class="ct">Only 32 optimiser steps; no ablation of loop gate or teacher; one run per config; held-out gain measured only against base at T 0.6.</p></div></div>
+<div class="row"><div class="ch"><h3>Next</h3></div><div class="cb"><p class="ct">Longer RL (published runs use 250–1,000 steps), ablations, validation on the reward being trained, harness transfer.</p></div></div>
+</div>
+</section>
