@@ -5,9 +5,10 @@
 - **Team:** Dhruv Savot (PI, makes the decisions; called "Dhruv" below) and one teammate who shares the compute allocation. Engineering, runs and analysis were carried out by Claude Code sessions working for Dhruv; in this report "the assistant" means those sessions. Unless stated otherwise, the assistant proposed a change and Dhruv approved it. Decisions Dhruv made himself are quoted in his own words where the transcripts preserve them.
 - **Period:** 2026-11-01 (project brief) to 2026-11-21 ~12:40 UTC (Dhruv declared the project complete and all compute was released).
 - **Post-course checks:** 2026-11-22 to 2026-11-23 ~17:25 IST (§12), stopped at Dhruv's request with all compute released. They changed the headline: see the correction at the top of §0.
+- **Later additions (no new runs):** token cost per task, 2026-11-24 (§12.7); the reward-vs-validation lessons, 2026-11-25 (§11.4, lessons 6–7). Appendix E.5 lists what changed.
 - **Written:** 2026-11-21, from the repository (`CLAUDE.md`, `results/*.md`, `research_notes/*.md`, `configs/`, code), the run directories under `/home/cs769_dhruv/runs/` and `/fsx/dhruv.savot/CS769_Runs/`, the auto-memory notes, and the 12 session transcripts (2026-11-01 to 2026-11-21). All times are UTC. Where sources disagree, both values are given. Anything not checkable is marked **(unverified)**.
 
-**Reading guide:** §0 is self-contained: results, the final recipe, a glossary, the base yardsticks and a one-line summary of every run. §§3–9 follow the project in time. §2 (infrastructure) and the appendices are reference material, and readers interested only in the science can skip them. Corrections made after review are listed in Appendix E.2–E.3.
+**Reading guide:** §0 is self-contained: results, the final recipe, a glossary, the base yardsticks and a one-line summary of every run. §§3–9 follow the project in time. §2 (infrastructure) and the appendices are reference material, and readers interested only in the science can skip them. Corrections made after review are listed in Appendix E.2–E.4, and post-course changes in E.5.
 
 ---
 
@@ -63,13 +64,13 @@ What the recipe taught is clear from behaviour, which changed far more than capa
 
 After RL v7 update 25, no checkpoint beat it beyond validation noise (±5 pts). RL v8 update 5's +2.8 / +1.0 over update 25 on the test suites is also within noise.
 
-**Main lessons** (details in §11.4):
-1. Make training rollouts behave like evaluation, so the dominant evaluation failure (loops at T 0.6) is seen and penalized.
-2. Never make a failure mode free. Masking step-limit runs taught looping.
-3. **Validate with the same measure you reward** (Dhruv's remark). Test-level partial credit (RL v9) raised the number of passing tests in unresolved runs while full solves fell, and binary validation saw only the fall. This is not a controlled result.
-4. SFT on short, resolved-only teacher traces repeatedly made this 4B model loop. The cause is a hypothesis.
-5. 26–32 optimizer steps bought a behavioural gain but no measurable capability gain. Published 4B SWE-RL runs use 250–1,000 steps. That budget is a plausible cause of the plateau, not a proven one (§11.1).
-6. The infrastructure dominated the schedule: node loss, shared Docker disks, GPUs taken by root's vLLM, Docker Hub limits and unattended failures.
+**Main lessons** (details in §11.4; its lesson numbers are given in brackets):
+1. Make training rollouts behave like evaluation, so the dominant evaluation failure (loops at T 0.6) is seen and penalized (lesson 1).
+2. Never make a failure mode free. Masking step-limit runs taught looping (lesson 2).
+3. **Validate with the same measure you reward** (Dhruv's remark). Test-level partial credit (RL v9) raised the number of passing tests in unresolved runs while full solves fell, and binary validation saw only the fall. This is not a controlled result. With the task mix controlled, the rise in partial fixes holds (+6.8 per 100 rollouts), but most of the fall in full solves is task mix (lessons 6–7, §7.10).
+4. SFT on short, resolved-only teacher traces repeatedly made this 4B model loop. The cause is a hypothesis (lesson 4).
+5. 26–32 optimizer steps bought a behavioural gain but no measurable capability gain. Published 4B SWE-RL runs use 250–1,000 steps. That budget is a plausible cause of the plateau, not a proven one (§11.1; lesson 9).
+6. The infrastructure dominated the schedule: node loss, shared Docker disks, GPUs taken by root's vLLM, Docker Hub limits and unattended failures (lesson 11).
 
 ### 0.1 The final model's recipe in one place
 | Item | Phase 1: RL v7, updates 0–25 (26 steps) | Phase 2: RL v8, updates 0–5 (6 steps) |
@@ -143,7 +144,7 @@ After RL v7 update 25, no checkpoint beat it beyond validation noise (±5 pts). 
 | SFT v2 (11-16) | Papers: large teacher SFT first | 11.9k traces, 2 epochs, LR 5e-5, 64k, from base | 16.0% / 22.0%; loops | Below base; should have started from u25 |
 | SFT v3 (11-18) | TS/JS/Rust get no RL signal | 3.8k TS/JS/Rust traces + 10% u25 replay, from u25 | 12.8% Python, 100/149 at step limit | Loops |
 | **RL v8** (11-17) | Stage-2 pool of mixed tasks targets u25's failures | Pool screened with u25 | **u5 Python 55, non-Python 69 /150; test +21.8 / +22.3** | Paused for RL v9 (decided before u5's validation), resumed, stopped after u10 for the 50-hour plan |
-| RL v9 (11-18) | More learning per batch; reward partial and multi-file progress | 4 PPO minibatches, KL 0.01, partial 0.5, 64k | u10 −3.3 / −1.3 vs u25; KL drift | KL > 0.05; Dhruv stopped it |
+| RL v9 (11-18) | More learning per batch; reward partial and multi-file progress | 4 PPO minibatches, KL 0.01, partial 0.5, 64k | u10 −3.3 / −1.3 vs u25; KL drift; with the task mix controlled, partly fixed runs +6.8 per 100 above u25's rate by u10–14 (binary RL v8: ±1.2), full solves level until u13–14 (§7.10) | KL > 0.05; Dhruv stopped it |
 | RL v10 (11-19) | Fix sampler/trainer mismatch; punish invalid output; T 1.0 like the papers | Logit temperature, −1 invalid, T 1.0 from u3 | u10 −4.7 / −0.7 vs u25 | No gain; final model chosen |
 
 ---
@@ -797,7 +798,7 @@ All sources are public, licence-checked, and filtered by `repo_filter.py` agains
 - **Run history:**
   - Coordinator on ip-10-0-142-84, learner on ip-10-0-237-45, then ip-10-0-226-140. The first learner crashed on memory; 48k → 40k window from update 7.
   - 23:57 (11-07) and 01:19 (11-08): our jobs were killed for `anirban-stu` jobs.
-  - 01:34: Dhruv's 1-node limit. Arm A moved to **co-located mode** on ip-10-0-184-219 from update 7 (learner on the same GPUs between rollout rounds; full-precision state in RAM, copied to /home every 5 updates). Arm B, validation and SWE-smith screening were parked.
+  - 01:34: Dhruv's 1-node limit. Arm A moved to **co-located mode** on ip-10-0-184-219 from update 7 (learner on the same GPUs between rollout rounds; full-precision state in RAM, copied to /home every 5 updates). Arm B, validation and SWE-smith screening were parked. Arm B had trained one update (update 0: 65/128 resolved, 1 partly fixed) and was never resumed or validated, so the planned reward ablation never happened (§11.4, lesson 7).
   - 04:35: a 12-hour pause-and-score loop was added (`scripts/pause_and_score.sh`), at Dhruv's request to measure the climb alongside training.
   - Update 12 (11-08 ~06:06): vLLM compile-cache race → **30 h idle** (§2.8). Only update 0 had been kept, because a restart skipped the keep step; every 5th policy is kept from then on.
   - Resumed 11-09 12:22. A second Claude session restarting the same run at the same moment was resolved by hand-off (§11.3).
@@ -1110,6 +1111,26 @@ At Dhruv's request (11-16 11:02, "I need to confirm whether the model has lost p
   5. Multi-file tasks (low). 6. The 64k window (low or neutral).
   - Recommendation: keep one full-batch Adam step at LR 1e-6, binary reward (or partial ≤0.25), and validate every 5 updates.
 - **Reward vs validation metric** (added 2026-11-25): RL v9 was trained on partial credit but validated only on binary resolution, so validation could not see what its reward was optimizing. More partly fixed runs and fewer full solves: see §11.4, lessons 6–7.
+- **Full vs partial fixes, with the task mix controlled** (added 2026-11-25; `evals/partial_credit_outcomes.py`; training rollouts only, no new runs).
+  - **Why a control is needed:** each update samples a different 16 tasks, and RL v8 and RL v9 share only 1–5 of them at any update, so raw per-update counts mostly track which tasks were drawn. Each rollout on a task that update 25 was screened on (`screen-stage2-u25`, `-stage2b-`, `-mf-`; T 0.6, 4–5 runs per task; 32–104 of each update's 128 rollouts) is compared with update 25's own rate on that task.
+  - **Definitions:** *full* = resolved; *partial* = unresolved, patch applied, at least one fail-to-pass test passing (what earns partial credit, before the pass-to-pass factor); the rest score zero.
+
+  | Run, updates | Reward | Graded | Full | Partial | Partial / unresolved | Full − u25's rate, per 100 screened | Partial − u25's rate, per 100 screened |
+  |---|---|---|---|---|---|---|---|
+  | RL v8 u0–4 | binary | 628 | 368 (58.6%) | 143 (22.8%) | 55.0% | +2.5 | −0.5 |
+  | RL v8 u5–10 | binary | 768 | 381 (49.6%) | 222 (28.9%) | 57.4% | −1.5 | +1.2 |
+  | RL v9 u0–4 | partial, cap 0.5 | 640 | 326 (50.9%) | 140 (21.9%) | 44.6% | −9.2 | +0.6 |
+  | RL v9 u5–9 | partial, cap 0.5 | 632 | 308 (48.7%) | 194 (30.7%) | 59.9% | +0.7 | +2.5 |
+  | RL v9 u10–14 | partial, cap 0.5 | 640 | 276 (43.1%) | 200 (31.2%) | 54.9% | −8.5 | **+6.8** |
+  | RL v10 u0–2 | binary, −1 invalid, T 0.6 | 384 | 201 (52.3%) | 110 (28.6%) | 60.1% | −6.6 | +4.4 |
+  | RL v10 u3–8 | same, T 1.0 | 768 | 317 (41.3%) | 194 (25.3%) | 43.0% | −6.5 | +2.6 |
+  | RL v10 u9–14 | same, T 1.0 | 692 | 252 (36.4%) | 254 (36.7%) | 57.7% | **−17.8** | **+11.2** |
+
+  - **Noise:** RL v9 u0 and RL v10 u0 sampled the same 16 tasks from the same policy (update 25): 54 vs 59 full, 26 vs 30 partial. While the policy was still close to update 25 (the first rows of RL v8, RL v9 and RL v10), the full column ranged from −9.2 to +2.5 per 100 and the partial column from −0.5 to +4.4.
+  - **Partial fixes rose under partial credit:** RL v9 went from +0.6 to +6.8 per 100 above update 25's rate on the same tasks, while binary RL v8 stayed within ±1.2 over 11 updates. That is about 7 more partly fixed runs per 100, just above the noise.
+  - **Full solves did not fall beyond noise until the drift:** RL v9 was already −9.2 per 100 in updates 0–4, while still close to update 25, and was −8.5 in updates 10–14. Only updates 13 and 14 (−18.6 each, after KL passed 0.05) fall clearly below. Most of the raw 81 → 32 drop is task mix plus those two updates.
+  - **Binary RL v10 shows a bigger version of the same shift** (+11.2 partial, −17.8 full per 100 in updates 9–14). Its expectation comes from T 0.6 screening while it sampled at T 1.0, so part of this is temperature. Either way, moving from full to partial fixes is not specific to partial credit.
+  - RL v2 arm B's one update (base, T 1.0, 100 steps): 65 full, 1 partial, 62 zero (55 at the step limit), too early for the reward to act.
 
 ### 7.11 Why RL stopped improving after RL v7 update 25 (diagnosis, 2026-11-19)
 Dhruv asked at 15:34: "where are we going wrong ... is it that the results for the validation are just noise". The analysis found:
@@ -1123,7 +1144,7 @@ Dhruv asked at 15:34: "where are we going wrong ... is it that the results for t
 
    Updates 0–2 are essentially update 25 itself, so ±10 pts is this measure's noise; no trend shows above it.
 3. **A tiny optimisation budget:** 26 single steps to update 25 (v7, updates 0–25), +6 to RL v8 update 5 (+11 to update 10), and 4 × 15 = 60 in RL v9 (which drifted; 44 by its update 10). Published 4B SWE-RL runs take ~250–1,000 steps: Arctic-SWE peaked at ~250 and FrogNano ran 5 × 200. At ~50 min per 128 rollouts, ~40–50 more steps were affordable in the last 50 h.
-4. **How far each run moved** (k3 KL): base → u25 ≈ 0.018, and that distance is the whole test gain. RL v8's 11 steps (updates 0–10) moved roughly 5–10% of that distance. RL v9 moved as far by u8 and 5× by u13, but along the partial-credit reward: partly fixed runs 26 → 48–54, full solves 54–77 → 32–36. **RL v8 moved too little; RL v9 moved enough in the wrong direction.** RL v9's drift showed in training statistics at updates 4–5, about 8 updates before validation.
+4. **How far each run moved** (k3 KL): base → u25 ≈ 0.018, and that distance is the whole test gain. RL v8's 11 steps (updates 0–10) moved roughly 5–10% of that distance. RL v9 moved as far by u8 and 5× by u13, but along the partial-credit reward: partly fixed runs 26 → 48–54, full solves 54–77 → 32–36. **RL v8 moved too little; RL v9 moved enough in the wrong direction.** RL v9's drift showed in training statistics at updates 4–5, about 8 updates before validation. Validation could not show the partial-credit side at all, because it scores only full solves (§11.4, lessons 6–7).
 5. **Learning from saved trajectories is ruled out** by RFT v1 and SFT v3.
 6. **Literature check** (`research_notes/small_qwen_swe_rl_survey_2026-11-19.md`; Dhruv 15:42 and 16:43: "Look at alleast 10-20 papers"): FrogNano, Arctic-SWE, Nebius and SWE-Master were read in full, 18 sources in all. Their algorithm resembles ours. The differences:
    - 10–40× more updates;
@@ -1455,6 +1476,17 @@ Behaviour: base 143 empty patches, median 65 steps and 141 turns with no tool ca
 
 ## 10. Final results
 
+**Headline: each model at its best sampling setting** (§12.3). Base works best at T 1.0 and the final model at T 0.6, on validation and on the test suites. This is the gain to report.
+
+| Benchmark | Base, T 1.0 (run #6) | **RL v8 u5 (final), T 0.6 (run #5)** | **Final − base T 1.0 (paired 95% CI)** | RL v7 u25 − base T 1.0 | Final at T 1.0 (run #7) | Run IDs (base T 1.0 / final T 0.6 / final T 1.0) |
+|---|---|---|---|---|---|---|
+| SWE-bench Verified (500) | 50.2% | **54.6%** | **+4.4** (+0.6 to +8.4) | +1.6 (−2.4 to +5.6) | 48.4% | `test-v4-base-t10` / `test-v3-rl-v8-update_5` / `test-v5-rl-v8-update_5-t10` |
+| SWE-bench Multilingual (300) | 34.3% | **37.7%** | **+3.3** (−2.0 to +8.7) | +2.3 (−3.0 to +7.7) | 29.0% | same |
+
+Runs #6 and #7 differ from runs #1, #2 and #5 only in temperature (1.0) and scheduler pacing, with the same image digests. The held-out and ProMax comparisons were never run with base at T 1.0 (the held-out T 1.0 run was stopped at 22 of 293 tasks, §12.6), so they carry the T 0.6 caveat.
+
+**Against base at T 0.6** (the model card's coding setting, and the comparison fixed before the post-course checks):
+
 | Benchmark | Base Qwen3.5-4B | RL v7 u25 | **RL v8 u5 (final)** | Final − base (paired 95% CI) | Final − u25 | Run IDs (base / u25 / final) |
 |---|---|---|---|---|---|---|
 | SWE-bench Verified (500) | 32.8% | 51.8% | **54.6%** | **+21.8** (+17.4 to +26.2) | +2.8 (−1.0 to +6.6) | `baseline-v1` / `test-v2-rl-v7-update_25` / `test-v3-rl-v8-update_5` |
@@ -1464,7 +1496,7 @@ Behaviour: base 143 empty patches, median 65 steps and 141 turns with no tool ca
 | Python validation 50 × 3 | 26.3% (pooled) | 36.0% | 36.7% | +10.4 vs pooled base (computed, unpaired) | +0.7 (−4.7 to +6.0) | `val50-base-rerun-20261113` + rescored `val-base-scrubbed` / `val50-rl-v7-update_25` / `val50-rl-v8-update_5` |
 | Non-Python validation 50 × 3 | 33.7% (pooled) | 40.7% | 46.0% | +12.3 vs pooled base (computed, unpaired) | +5.3 (−0.7 to +11.3) | `val50-nonpy-*` equivalents |
 
-**Fixed limits for every reported number:** EvalScope 1.14.1 `swe_bench_toolcall`, one `bash` tool, 250 steps, 2 h per task, 30 min per command, 16 GB / 4 CPUs per container, T 0.6 / top-p 0.95 / top-k 20, max 32,768 new tokens per turn, vLLM 0.30.0, Qwen3.5-4B @ `851bf6e`.
+**Fixed limits for every reported number:** EvalScope 1.14.1 `swe_bench_toolcall`, one `bash` tool, 250 steps, 2 h per task, 30 min per command, 16 GB / 4 CPUs per container, T 0.6 / top-p 0.95 / top-k 20 (T 1.0 in runs #6 and #7), max 32,768 new tokens per turn, vLLM 0.30.0, Qwen3.5-4B @ `851bf6e`.
 
 **Uncertainty:** single runs per model per suite, so the CIs are paired bootstrap over instances. No seed replicates were run on the test suites (the 3+3-run plan of §4.3 was never carried out).
 
@@ -1475,16 +1507,20 @@ Behaviour: base 143 empty patches, median 65 steps and 141 turns with no tool ca
 ## 11. Conclusions, limitations and lessons
 
 ### 11.1 Conclusions
-1. **A large, statistically clear gain over base in a fixed minimal harness:** +21.8 on Verified and +22.3 on Multilingual (both CIs well above zero). It holds on 293 held-out tasks from new repos and languages (+6.8, CI +3.1 to +10.6).
+1. **A small gain over base at its best setting, in a fixed minimal harness:** +4.4 on Verified (+0.6 to +8.4, just above zero) and +3.3 on Multilingual (−2.0 to +8.7, inside noise), final model at T 0.6 against base at T 1.0 (§12.3, test run #6).
+   - Against base at T 0.6, the comparison planned in advance, the gain is +21.8 and +22.3, and +6.8 (+3.1 to +10.6) on 293 held-out tasks from new repos and languages. About 80% of that is a sampling effect: base stops looping at T 1.0 and recovers +17.4 / +19.0 on its own.
+   - The final model does not gain from T 1.0 (test run #7: 48.4% / 29.0%), so the two models have different best settings.
+   - The held-out gain was never measured against base at T 1.0 (§12.6).
 2. **Most of the gain is behavioural reliability.**
    - Base Qwen3.5-4B, at evaluation sampling, loops to the 250-step limit, writes runaway thinking turns without tool calls, and often never submits.
    - Empty patches fell from 124 to 3 on Verified and from 80 to 5 on Multilingual; no-tool-call turns on ProMax from 97 to 1; runaway turns on validation from 30–40% of runs to ~0.
    - RL v7 learned this in 26 single-step updates (0–25), once training rollouts were sampled like evaluation, step-limit runs counted as failures, and loops were penalized (with a teacher term also on; no ablation).
+   - Base at T 1.0 gets most of the same reliability from sampling alone (empty patches 124 → 26 on Verified, 80 → 30 on Multilingual). RL goes further (3 and 5) and works at T 0.6, where base fails.
 3. **Capability gains beyond that were not achieved.**
    - ProMax (refactoring, multi-file) and SWE-bench Pro stayed at or near the floor.
    - Update 25's remaining failures are wrong or incomplete fixes, mostly on multi-file tasks.
    - Every attempt after update 25 (RL v8–v10, SFT v2/v3) was within noise or worse on validation. RL v8 u5's +2.8 / +1.0 over u25 on the test suites is not significant.
-4. **Diagnosis of the plateau (hypotheses, not proven):** too few optimizer steps (32 to the final model, 60 in RL v9, against 250–1,000 in published 4B runs). Counter-evidence: RL v7 updates 26–38 got *worse* with more steps, though that coincided with the hard-task pool change. Also: synchronous 45–60-minute updates, no capability-targeted signal (binary reward on tasks the policy solves sometimes), and changes that moved the policy in the wrong direction (partial credit plus multi-step updates in RL v9).
+4. **Diagnosis of the plateau (hypotheses, not proven):** too few optimizer steps (32 to the final model, 60 in RL v9, against 250–1,000 in published 4B runs). Counter-evidence: RL v7 updates 26–38 got *worse* with more steps, though that coincided with the hard-task pool change. Also: synchronous 45–60-minute updates, no capability-targeted signal (binary reward on tasks the policy solves sometimes), and changes that moved the policy in the wrong direction (partial credit plus multi-step updates in RL v9). Validation, which scored only full solves, could not see what RL v9's partial-credit reward was optimizing (§11.4, lessons 6–7).
 
 ### 11.2 Limitations
 - **Single test runs per model,** with bootstrap CIs over instances rather than across seeds.
@@ -1493,6 +1529,7 @@ Behaviour: base 143 empty patches, median 65 steps and 141 turns with no tool ca
 - **The Python validation set was never gold/empty-checked** (§4.1). Only its grader code was checked, on RL v1 training tasks.
 - **The held-out set and much of the evaluation code are uncommitted** (§9.2): the task list, builders, `paired_bootstrap.py`, the 50-task lists and most configs after 11-09.
 - **Two test-suite checkpoints were evaluated** (u25, then v8u5). The final choice was made on validation before v8u5's test, but after u25's test was known (§8.5).
+- **Validation measured only binary resolution,** including for runs trained on partial credit (RL v2 arm B, RL v9). Whether partial credit did what it was designed to do was visible only in training rollouts, not on held-out validation tasks (§11.4, lessons 6–7).
 - **Validation is noisy:** ±5 pts at 50 × 3, with only 17–21% mixed-outcome tasks.
   - The full sets have defects: the chrono image bug, and 22 Python tasks that never ran in u25's full validation.
   - RL v8 u5 never got a full-set validation.
@@ -1532,16 +1569,17 @@ Behaviour: base 143 empty patches, median 65 steps and 141 turns with no tool ca
 4. **SFT on short, resolved-only teacher traces repeatedly made this 4B model loop.** Four teacher-SFT variants (from base and from the RL checkpoint; LR 1e-5 to 5e-5; 2.7k–11.9k teacher traces, plus SFT v3's 4,287 examples including 452 replay copies) all brought back verbatim looping. That loop onset falls at about 1.3× the teacher's median length is a **hypothesis** from the diagnosis note. RFT v1 on base's own successes also lost to base (34 vs 42 of 150), but **without** extra looping (28 loop runs vs base's 32), so it fails for a different, unexplained reason.
 5. **Curriculum needs signal.** Never-solved tasks gave no gradient for two thirds of their rollouts and coincided with regressions. Pools of mixed-outcome tasks (stage 2) are the useful kind.
 > **6. Validation success must match the reward the RL model is trained on** (Dhruv's remark, 2026-11-25).
-> - Every validation and test number in this project is binary: a run either resolves the task or it doesn't. RL v9 (and the planned RL v8b) were rewarded with partial credit instead.
+> - Every validation and test number in this project is binary: a run either resolves the task or it doesn't. RL v9, RL v2 arm B (one update) and the planned RL v8b were rewarded with partial credit instead.
 > - So validation could only show the side effect of that reward on full solves. It could never show whether partial credit was doing what it was designed to do. The only place that objective was visible was in training statistics (partly fixed runs per update).
 > - The rule that follows: if a shaped reward is used, score validation on both the shaped reward and the binary metric, and choose checkpoints on the binary metric, since that is what the test suites grade. Lessons 1 and 2 are the same rule applied to sampling and step budget: training, validation and test should measure the same thing.
 >
 > **7. Test-level partial credit traded full solves for partial ones.**
+> - **With the task mix controlled** (§7.10, added 2026-11-25): the partial side holds, but the full-solve side mostly does not. Partly fixed runs rose to +6.8 per 100 rollouts above update 25's rate on the same tasks (binary RL v8: within ±1.2). Full solves were already −9.2 per 100 at updates 0–4 and only fell clearly at updates 13–14, after the KL drift. Binary RL v10 shows a larger version of the same shift. The raw counts below are not controlled for task mix.
 > - **What it rewards:** an unresolved run earns up to 0.5 × (share of fail-to-pass tests passing) × (1 − share of pass-to-pass tests broken) (`rl_examples.py partial_reward`). This is an outcome reward at the level of individual tests, not a process reward: no step-level process reward was tried.
 > - **More tests passed:** in RL v9's training rollouts (128 per update), partly fixed runs rose from 26 at update 0 to 54 at update 12 and 51 at update 13 (§7.10).
 > - **Fewer full solves:** full solves peaked at 81 of 128 at update 10, then fell to 58, 36 and 32 at updates 12–14. On the binary validation metric, RL v9 update 10 scored −3.3 (Python) and −1.3 (non-Python) against RL v7 update 25, inside noise, and −6.7 (−13.3 to −0.7) on non-Python against RL v8 update 5.
 > - **Mechanism:** partial credit raises each group's mean reward, which shrinks a full solve's leave-one-out advantage. The mean advantage of resolved runs fell from 0.34 to 0.27, about 20% less push towards real solves. 534 of 1,002 unresolved runs earned some partial reward (mean 0.39).
-> - **Caveats:** this is not a controlled result. RL v9 changed the reward together with 4-minibatch PPO steps, a KL penalty, a 64k window and multi-file tasks, and its regression analysis ranks partial credit 4th of 6 causes. RL v10, with a binary reward at T 1.0, also saw partly fixed runs rise (24 → 62), so more partial fixes are not unique to partial credit. Both clean ablations (RL v2 arm B, and RL v8b at cap 0.1) never trained. Because of lesson 6, the "more tests pass" side is measured on training rollouts only.
+> - **Caveats:** this is not a controlled result. RL v9 changed the reward together with 4-minibatch PPO steps, a KL penalty, a 64k window and multi-file tasks, and its regression analysis ranks partial credit 4th of 6 causes. RL v10, with a binary reward at T 1.0, also saw partly fixed runs rise (24 → 62), so more partial fixes are not unique to partial credit. Neither clean ablation produced a result: RL v2 arm B trained one update and was parked unvalidated (§7.3), and RL v8b at cap 0.1 never trained. Because of lesson 6, the "more tests pass" side is measured on training rollouts only.
 > - **Keep the cap small:** if partial credit is used at all, cap it low (≤0.25; RL v8b's 0.1 was never trained), so that a full fix always clearly dominates.
 
 8. **Multi-step PPO without a binding anchor drifts.** RL v9 moved 5× the base → u25 distance, in the direction of partial fixes. Its drift was visible in training statistics (KL, mean steps, partial-fix counts) about 8 updates before validation, so those statistics are worth watching.
@@ -1861,6 +1899,12 @@ Still open after this section: the teacher confound (RL v7b never ran, now queue
 | 11-21 02:57–10:40 | Held-out runs fight disk, duplicate scheduler, ponyc git and orphaned graders |
 | 11-21 ~12:30 | Held-out final: 39/293 vs 19/293, +6.8 |
 | 11-21 12:32–12:38 | Dhruv: project complete; containers removed; jobs 106952, 114156, 118523 cancelled; keeper and KL tracker stopped |
+| 11-22 | Post-course checks start (§12): base at other sampling settings on validation (17:30, 18:53); official-grader rescore; RL v7b2 queued |
+| 11-22 ~19:40 → 11-23 02:08 | **Test run #6: base at T 1.0, 50.2% / 34.3%**; best-vs-best gain +4.4 / +3.3 |
+| 11-23 ~03:40 → 10:27 | Test run #7: final model at T 1.0, 48.4% / 29.0% |
+| 11-23 ~11:55 (~17:25 IST) | Dhruv stops all work; rescore, held-out T 1.0 and RL v7b2 incomplete or not run; all compute released (§12.6) |
+| 11-24 | Token cost per task (§12.7, reporting only) |
+| 11-25 | Dhruv: validation success must match the RL reward; §11.4 lessons 6–7 added (no new runs) |
 
 ## Appendix D. Code map
 | Path | Role |
@@ -1869,6 +1913,7 @@ Still open after this section: the teacher confound (RL v7b never ran, now queue
 | `evals/run_evalscope_task.py` | One EvalScope task (incl. `tolerate_vanishing_images`) |
 | `evals/summarize.py`, `evals/paired_bootstrap.py`, `evals/pass_at_k.py`, `evals/failure_modes.py` | Scoring over full denominators; paired CIs; pass@k; failure classes |
 | `evals/token_usage.py` | Token cost per task for an evaluation run or SFT shard (§12.7) |
+| `evals/partial_credit_outcomes.py` | Full vs partial fixes per RL update against update 25's screening rates on the same tasks (§7.10) |
 | `evals/grade_patch.py`, `swe_gym.py`, `swe_smith.py`, `grade_smith.py`, `swe_image.py`, `grade_image_task.py`, `rebench_parsers.py` | Graders and adapters (SWE-Gym, SWE-smith, image tasks: SWE-rebench-V2, MEnvData, R2E, ProMax, Multi-SWE-bench, SWE-bench Pro) |
 | `evals/check_tasks.py`, `check_smith.py`, `check_image_tasks.py` | Gold/no-fix grader checks |
 | `evals/scrub_git.sh`, `scrub_image.sh`, `prepare_image.sh`, `smith_prepare.sh` | Sandbox preparation (future-history scrub) |
@@ -1936,4 +1981,12 @@ Still open after this section: the teacher confound (RL v7b never ran, now queue
 - Grader-restoration wording narrowed to files in the hidden test patch (examiner's #35 caveat accepted).
 - "No training tasks" changed to "essentially none" (one Ruby task, one C++ task).
 - §11.2 gains the missing limitations, including why future-history reads on the test suites were deliberately not measured.
+
+### E.5 Post-course changes (2026-11-24 → 11-25; no new runs)
+- §12.7 added: token cost per task for test runs #1 and #5–#7, with Qwen3.8-27B traces for comparison.
+- §11.4 gains lessons 6 (validation must measure the reward being trained) and 7 (test-level partial credit traded full solves for partial ones); the old lessons 6–9 are now 8–11. Pointers added in §0, §0.4, §7.10, §7.11, §11.1 and §11.2. §0's main lessons now name their §11.4 numbers.
+- RL v2 arm B corrected: it trained one update before it was parked (§7.3, §7.1), not none as lesson 7 first said.
+- §10 and §11.1 now lead with the best-vs-best gain (final at T 0.6 vs base at T 1.0: +4.4 / +3.3), matching the correction at the top of §0. The +21.8 / +22.3 against base at T 0.6 stays, labelled as such.
+- §7.10 gains the full-vs-partial-fix table for RL v8, RL v9 and RL v10, controlled for task mix (`evals/partial_credit_outcomes.py`). It supports the rise in partial fixes under partial credit, but finds most of the raw fall in full solves (81 → 32) is task mix. Lesson 7, §0 lesson 3 and the RL v9 row in §0.4 are qualified to match.
+- Appendix C extended through 2026-11-25.
 
