@@ -8,7 +8,7 @@ This is Project 2A (Coding Agents track). The brief names BharatGen's foundation
 
 **Deadline:** everything finished by 2026-11-22 (Dhruv on 2026-11-16; earlier 2026-11-21, set 2026-11-11). Keep about 2 days of it for the final test-suite runs. The aim is a publishable result. Prefer the simplest approach that produces a defensible result by then.
 
-**Status (2026-11-07):** the base-model baseline is finished (`results/baseline.md`): 32.8% on Verified and 15.3% on Multilingual in EvalScope. SFT v1 made the model worse on validation, and RL v2 is running. See `results/post_training_log.md` for every result so far. Add commands and a code map here as they come to exist, and don't document anything that doesn't exist yet.
+**Status (2026-11-25):** the project is complete and all compute is released. The final model is RL v8 update 5 (RL v7 updates 0–25, then RL v8 updates 0–5). Against base at T 0.6 it gains +21.8 on Verified and +22.3 on Multilingual. Base does much better at T 1.0 (test run #6), so the gain over base at its best setting is **+4.4 on Verified and +3.3 on Multilingual**. Report that as the headline. Seven test-suite runs are logged. `results/PROJECT_REPORT.md` has the full write-up (§0, with the post-course checks in §12), and `results/post_training_log.md` is the lab log. Add commands and a code map here as they come to exist, and don't document anything that doesn't exist yet.
 
 ## Commands
 
@@ -241,6 +241,7 @@ Observed on 2026-11-01. Re-check before relying on them.
 - Ask before long or expensive cluster jobs, and before anything that deletes checkpoints, trajectories, or results.
 - Surface negative results and failed runs. Don't drop them from reports.
 - Reward, grading, or split changes make earlier results non-comparable, so record them with a new version.
+- **Validation success must match the RL reward** (Dhruv, 2026-11-25). If training uses a shaped reward, such as test-level partial credit, score validation on that reward as well as on binary resolution, and choose checkpoints on binary resolution, because that's what the test suites grade. RL v9 trained on partial credit but was validated only on binary resolution. Partly fixed runs rose while full solves fell, and validation couldn't see what the reward was optimizing (report §11.4, lessons 6–7). Partial credit from SWE-bench-style tests grades the final patch, so it isn't a process reward.
 
 ## Open questions
 

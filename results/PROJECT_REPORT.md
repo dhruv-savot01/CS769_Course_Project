@@ -56,7 +56,7 @@ What the recipe taught is clear from behaviour, which changed far more than capa
 - Rejection-sampling SFT (RFT v1) on the base model's own successes. It lost to base, without extra looping.
 - RL at temperature 1.0 with a 100-step training limit (RL v2) or adaptive 150→250-step limits (RL v3). Neither saw the evaluation-time loops.
 - Masking step-limit runs out of training (RL v4). It taught looping.
-- Multi-step PPO updates with 0.5-capped partial credit (RL v9). The policy drifted towards long, partly fixed runs.
+- Multi-step PPO updates with 0.5-capped partial credit (RL v9). The policy drifted towards long, partly fixed runs: more tests passed while full solves fell, and binary validation could not see the reward it was optimizing (§11.4, lessons 6–7).
 - Temperature-matched scoring and a −1 reward for invalid submissions, sampled at T 1.0 (RL v10). No gain within 11 updates.
 
 **Unresolved:** the teacher term. It was on in RL v5 and RL v7 (so it is part of the run that worked) and nominally in RL v8, where it timed out in every update and contributed nothing. Its effect was never isolated.
@@ -66,9 +66,10 @@ After RL v7 update 25, no checkpoint beat it beyond validation noise (±5 pts). 
 **Main lessons** (details in §11.4):
 1. Make training rollouts behave like evaluation, so the dominant evaluation failure (loops at T 0.6) is seen and penalized.
 2. Never make a failure mode free. Masking step-limit runs taught looping.
-3. SFT on short, resolved-only teacher traces repeatedly made this 4B model loop. The cause is a hypothesis.
-4. 26–32 optimizer steps bought a behavioural gain but no measurable capability gain. Published 4B SWE-RL runs use 250–1,000 steps. That budget is a plausible cause of the plateau, not a proven one (§11.1).
-5. The infrastructure dominated the schedule: node loss, shared Docker disks, GPUs taken by root's vLLM, Docker Hub limits and unattended failures.
+3. **Validate with the same measure you reward** (Dhruv's remark). Test-level partial credit (RL v9) raised the number of passing tests in unresolved runs while full solves fell, and binary validation saw only the fall. This is not a controlled result.
+4. SFT on short, resolved-only teacher traces repeatedly made this 4B model loop. The cause is a hypothesis.
+5. 26–32 optimizer steps bought a behavioural gain but no measurable capability gain. Published 4B SWE-RL runs use 250–1,000 steps. That budget is a plausible cause of the plateau, not a proven one (§11.1).
+6. The infrastructure dominated the schedule: node loss, shared Docker disks, GPUs taken by root's vLLM, Docker Hub limits and unattended failures.
 
 ### 0.1 The final model's recipe in one place
 | Item | Phase 1: RL v7, updates 0–25 (26 steps) | Phase 2: RL v8, updates 0–5 (6 steps) |
@@ -1108,6 +1109,7 @@ At Dhruv's request (11-16 11:02, "I need to confirm whether the model has lost p
   4. **Partial-credit dilution** (~20% less push to full solves; 534 of 1,002 unresolved runs got partial reward, mean 0.39). No test-editing was found.
   5. Multi-file tasks (low). 6. The 64k window (low or neutral).
   - Recommendation: keep one full-batch Adam step at LR 1e-6, binary reward (or partial ≤0.25), and validate every 5 updates.
+- **Reward vs validation metric** (added 2026-11-25): RL v9 was trained on partial credit but validated only on binary resolution, so validation could not see what its reward was optimizing. More partly fixed runs and fewer full solves: see §11.4, lessons 6–7.
 
 ### 7.11 Why RL stopped improving after RL v7 update 25 (diagnosis, 2026-11-19)
 Dhruv asked at 15:34: "where are we going wrong ... is it that the results for the validation are just noise". The analysis found:
@@ -1529,10 +1531,23 @@ Behaviour: base 143 empty patches, median 65 steps and 141 turns with no tool ca
 3. **Penalize the specific failure.** A training-only loop gate (cut + negative weight on loop tokens) removed exact loops. Runaway thinking turns were a second loop form the gate could not see, and they returned when hard tasks pushed contexts past the 48k training window.
 4. **SFT on short, resolved-only teacher traces repeatedly made this 4B model loop.** Four teacher-SFT variants (from base and from the RL checkpoint; LR 1e-5 to 5e-5; 2.7k–11.9k teacher traces, plus SFT v3's 4,287 examples including 452 replay copies) all brought back verbatim looping. That loop onset falls at about 1.3× the teacher's median length is a **hypothesis** from the diagnosis note. RFT v1 on base's own successes also lost to base (34 vs 42 of 150), but **without** extra looping (28 loop runs vs base's 32), so it fails for a different, unexplained reason.
 5. **Curriculum needs signal.** Never-solved tasks gave no gradient for two thirds of their rollouts and coincided with regressions. Pools of mixed-outcome tasks (stage 2) are the useful kind.
-6. **Partial credit has to be small,** and multi-step PPO without a binding anchor drifts. RL v9 moved 5× the base → u25 distance towards partial fixes. Its drift was visible in training statistics (KL, mean steps, partial-fix counts) about 8 updates before validation, so those statistics are worth watching.
-7. **Budget matters.** The cheap behavioural gain came in 26 steps. Capability needs hundreds of steps and faster, asynchronous rollouts.
-8. **Measure noise before reading checkpoints.** A 50 × 3 validation has ±5 pts of noise, and several "losses" and "gains" in this project were inside it. Pool base runs and use paired bootstraps.
-9. **Infrastructure:** checkpoints on a filesystem verified with random-data writes; caches off small root disks; GPU placeholders against opportunistic takers; detached keepers; idempotent, resumable runs (`--retry-crashed`, learner state mirrored every update).
+> **6. Validation success must match the reward the RL model is trained on** (Dhruv's remark, 2026-11-25).
+> - Every validation and test number in this project is binary: a run either resolves the task or it doesn't. RL v9 (and the planned RL v8b) were rewarded with partial credit instead.
+> - So validation could only show the side effect of that reward on full solves. It could never show whether partial credit was doing what it was designed to do. The only place that objective was visible was in training statistics (partly fixed runs per update).
+> - The rule that follows: if a shaped reward is used, score validation on both the shaped reward and the binary metric, and choose checkpoints on the binary metric, since that is what the test suites grade. Lessons 1 and 2 are the same rule applied to sampling and step budget: training, validation and test should measure the same thing.
+>
+> **7. Test-level partial credit traded full solves for partial ones.**
+> - **What it rewards:** an unresolved run earns up to 0.5 × (share of fail-to-pass tests passing) × (1 − share of pass-to-pass tests broken) (`rl_examples.py partial_reward`). This is an outcome reward at the level of individual tests, not a process reward: no step-level process reward was tried.
+> - **More tests passed:** in RL v9's training rollouts (128 per update), partly fixed runs rose from 26 at update 0 to 54 at update 12 and 51 at update 13 (§7.10).
+> - **Fewer full solves:** full solves peaked at 81 of 128 at update 10, then fell to 58, 36 and 32 at updates 12–14. On the binary validation metric, RL v9 update 10 scored −3.3 (Python) and −1.3 (non-Python) against RL v7 update 25, inside noise, and −6.7 (−13.3 to −0.7) on non-Python against RL v8 update 5.
+> - **Mechanism:** partial credit raises each group's mean reward, which shrinks a full solve's leave-one-out advantage. The mean advantage of resolved runs fell from 0.34 to 0.27, about 20% less push towards real solves. 534 of 1,002 unresolved runs earned some partial reward (mean 0.39).
+> - **Caveats:** this is not a controlled result. RL v9 changed the reward together with 4-minibatch PPO steps, a KL penalty, a 64k window and multi-file tasks, and its regression analysis ranks partial credit 4th of 6 causes. RL v10, with a binary reward at T 1.0, also saw partly fixed runs rise (24 → 62), so more partial fixes are not unique to partial credit. Both clean ablations (RL v2 arm B, and RL v8b at cap 0.1) never trained. Because of lesson 6, the "more tests pass" side is measured on training rollouts only.
+> - **Keep the cap small:** if partial credit is used at all, cap it low (≤0.25; RL v8b's 0.1 was never trained), so that a full fix always clearly dominates.
+
+8. **Multi-step PPO without a binding anchor drifts.** RL v9 moved 5× the base → u25 distance, in the direction of partial fixes. Its drift was visible in training statistics (KL, mean steps, partial-fix counts) about 8 updates before validation, so those statistics are worth watching.
+9. **Budget matters.** The cheap behavioural gain came in 26 steps. Capability needs hundreds of steps and faster, asynchronous rollouts.
+10. **Measure noise before reading checkpoints.** A 50 × 3 validation has ±5 pts of noise, and several "losses" and "gains" in this project were inside it. Pool base runs and use paired bootstraps.
+11. **Infrastructure:** checkpoints on a filesystem verified with random-data writes; caches off small root disks; GPU placeholders against opportunistic takers; detached keepers; idempotent, resumable runs (`--retry-crashed`, learner state mirrored every update).
 
 ---
 
